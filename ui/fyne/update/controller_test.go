@@ -1,0 +1,697 @@
+package update
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"sync"
+	"testing"
+	"time"
+
+	updates "github.com/skobkin/go4updates"
+)
+
+const testAsset = "example-app_1.5.0_linux_amd64.tar.gz"
+
+// fakeUpdater is a scripted Updater.
+type fakeUpdater struct {
+	checks, applies int
+
+	checkErr error
+	check    func(ctx context.Context) // runs inside Check
+	apply    func(ctx context.Context, report func(Progress)) error
+}
+
+func (f *fakeUpdater) Check(ctx context.Context, _ updates.Result) (string, error) {
+	f.checks++
+
+	if f.check != nil {
+		f.check(ctx)
+	}
+
+	if f.checkErr != nil {
+		return "", f.checkErr
+	}
+
+	return testAsset, nil
+}
+
+func (f *fakeUpdater) Apply(ctx context.Context, _ updates.Result, report func(Progress)) error {
+	f.applies++
+
+	if f.apply == nil {
+		return nil
+	}
+
+	return f.apply(ctx, report)
+}
+
+// harness drives a controller on the test goroutine: background work is
+// queued, UI dispatch is immediate, and the clock only moves when told to.
+type harness struct {
+	t *testing.T
+	c *controller
+
+	jobs    []func()
+	now     time.Time
+	tick    func()
+	renders int
+	last    view
+}
+
+func newHarness(t *testing.T, result updates.Result, config SelfUpdate) *harness {
+	t.Helper()
+
+	h := &harness{t: t, now: time.Unix(1000, 0)}
+	h.c = newController(result, config, controllerDeps{
+		spawn:    func(job func()) { h.jobs = append(h.jobs, job) },
+		dispatch: func(f func()) { f() },
+		now:      func() time.Time { return h.now },
+		ticker: func(tick func()) func() {
+			h.tick = tick
+
+			return func() { h.tick = nil }
+		},
+		render: func(v view) {
+			h.renders++
+			h.last = v
+		},
+	})
+	h.c.refresh()
+
+	return h
+}
+
+// run executes the queued background jobs.
+func (h *harness) run() {
+	h.t.Helper()
+
+	for len(h.jobs) > 0 {
+		job := h.jobs[0]
+		h.jobs = h.jobs[1:]
+		job()
+	}
+}
+
+func (h *harness) advance(d time.Duration) { h.now = h.now.Add(d) }
+
+// ready shows the dialog and completes the preflight.
+func (h *harness) ready() {
+	h.t.Helper()
+	h.c.show()
+	h.run()
+
+	if !h.last.actionEnabled || h.last.actionLabel != updateLabel {
+		h.t.Fatalf("not ready: %+v", h.last)
+	}
+}
+
+// start presses Update and runs the scripted Apply.
+func (h *harness) start() {
+	h.t.Helper()
+	h.ready()
+	h.c.activate()
+	h.run()
+}
+
+func available() updates.Result {
+	return updates.Result{
+		CurrentVersion: "1.4.0",
+		Status:         updates.StatusUpdateAvailable,
+		Latest:         &updates.Release{Version: "1.5.0"},
+	}
+}
+
+func TestViewOnlyConfigurationHasNoAction(t *testing.T) {
+	h := newHarness(t, available(), SelfUpdate{})
+	h.c.show()
+
+	if h.last.actionVisible || !h.last.closeEnabled || len(h.jobs) != 0 {
+		t.Fatalf("view-only dialog got %+v with %d jobs", h.last, len(h.jobs))
+	}
+}
+
+func TestGatesDisableTheAction(t *testing.T) {
+	upToDate := available()
+	upToDate.Status = updates.StatusUpToDate
+
+	noRelease := available()
+	noRelease.Latest = nil
+
+	tests := []struct {
+		name       string
+		result     updates.Result
+		config     SelfUpdate
+		wantReason string
+		wantDetail string
+		wantChecks int
+	}{
+		{name: "up to date", result: upToDate, config: SelfUpdate{Updater: &fakeUpdater{}}},
+		{name: "no release", result: noRelease, config: SelfUpdate{Updater: &fakeUpdater{}}},
+		{
+			name: "policy with default reason", result: available(),
+			config:     SelfUpdate{Updater: &fakeUpdater{}, Disabled: true},
+			wantReason: "Self-update is disabled by this application.",
+		},
+		{
+			name: "policy without updater", result: available(),
+			config:     SelfUpdate{Disabled: true, DisabledReason: "Updates are managed by your package manager."},
+			wantReason: "Updates are managed by your package manager.",
+		},
+		{
+			name: "preflight with readable error", result: available(),
+			config: SelfUpdate{Updater: &fakeUpdater{checkErr: &Error{
+				Summary: "No download for this platform", Err: io.ErrUnexpectedEOF,
+			}}},
+			wantReason: "No download for this platform", wantDetail: "unexpected EOF", wantChecks: 1,
+		},
+		{
+			name: "preflight with plain error", result: available(),
+			config:     SelfUpdate{Updater: &fakeUpdater{checkErr: errors.New("boom")}},
+			wantReason: "Self-update is not available.", wantDetail: "boom", wantChecks: 1,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h := newHarness(t, tt.result, tt.config)
+			h.c.show()
+			h.run()
+			h.c.activate()
+			h.run()
+
+			v := h.last
+			if !v.actionVisible || v.actionEnabled || v.message != tt.wantReason || v.detail != tt.wantDetail {
+				t.Fatalf("got %+v, want disabled with %q / %q", v, tt.wantReason, tt.wantDetail)
+			}
+
+			if fake, ok := tt.config.Updater.(*fakeUpdater); ok {
+				if fake.checks != tt.wantChecks || fake.applies != 0 {
+					t.Fatalf("checks = %d, applies = %d", fake.checks, fake.applies)
+				}
+			}
+		})
+	}
+}
+
+func TestPreflightShowsCheckingThenTheAssetName(t *testing.T) {
+	h := newHarness(t, available(), SelfUpdate{Updater: &fakeUpdater{}})
+	h.c.show()
+
+	if h.last.actionEnabled || h.last.actionLabel != "Checking…" {
+		t.Fatalf("during preflight: %+v", h.last)
+	}
+
+	h.run()
+
+	if want := "Ready to install " + testAsset; h.last.message != want {
+		t.Fatalf("message = %q, want %q", h.last.message, want)
+	}
+}
+
+func TestDownloadProgressIsTruthful(t *testing.T) {
+	fake := &fakeUpdater{}
+	h := newHarness(t, available(), SelfUpdate{Updater: fake})
+
+	fake.apply = func(_ context.Context, report func(Progress)) error {
+		report(Progress{Stage: StageDownloading, AssetName: testAsset})
+
+		if want := "Downloading " + testAsset; h.last.stage != want || !h.last.showProgress || h.last.determinate {
+			t.Fatalf("transition: %+v", h.last)
+		}
+
+		rendersBefore := h.renders
+
+		h.advance(8 * time.Second)
+		report(Progress{Stage: StageDownloading, AssetName: testAsset, Current: 43_500_000, Total: 64_000_000})
+
+		if h.renders != rendersBefore {
+			t.Fatal("an intermediate byte event was pushed straight to the UI")
+		}
+
+		h.tick()
+
+		want := "67%  43.5 / 64 MB  5.4 MB/s  Elapsed 8s  ETA 4s"
+		if h.last.stats != want || !h.last.determinate || h.last.fraction < 0.679 || h.last.fraction > 0.680 {
+			t.Fatalf("stats = %q (fraction %v), want %q", h.last.stats, h.last.fraction, want)
+		}
+
+		// Review focus: a stalled download keeps the clock running, and the
+		// speed and the estimate disappear.
+		for range 60 {
+			h.advance(time.Second)
+			h.tick()
+		}
+
+		if want := "67%  43.5 / 64 MB  Elapsed 1m 08s"; h.last.stats != want {
+			t.Fatalf("stalled stats = %q, want %q", h.last.stats, want)
+		}
+
+		// Review focus: more bytes than announced never exceed 100% and
+		// carry no estimate.
+		h.advance(time.Second)
+		report(Progress{Stage: StageDownloading, AssetName: testAsset, Current: 70_000_000, Total: 64_000_000})
+		h.tick()
+
+		if h.last.fraction != 1 || h.last.stats[:5] != "100% " {
+			t.Fatalf("overrun: %+v", h.last)
+		}
+
+		if got := h.last.stats; containsETA(got) {
+			t.Fatalf("overrun shows an estimate: %q", got)
+		}
+
+		return nil
+	}
+
+	h.start()
+}
+
+func containsETA(s string) bool {
+	for i := 0; i+3 <= len(s); i++ {
+		if s[i:i+3] == "ETA" {
+			return true
+		}
+	}
+
+	return false
+}
+
+func TestUnknownSizeHasNoPercentageOrEstimate(t *testing.T) {
+	fake := &fakeUpdater{}
+	h := newHarness(t, available(), SelfUpdate{Updater: fake})
+
+	fake.apply = func(_ context.Context, report func(Progress)) error {
+		report(Progress{Stage: StageDownloading, AssetName: testAsset})
+		h.advance(2 * time.Second)
+		report(Progress{Stage: StageDownloading, AssetName: testAsset, Current: 10_000_000})
+		h.tick()
+
+		if want := "10 MB  5 MB/s  Elapsed 2s"; h.last.stats != want || h.last.determinate {
+			t.Fatalf("stats = %q determinate=%v, want %q", h.last.stats, h.last.determinate, want)
+		}
+
+		return nil
+	}
+
+	h.start()
+}
+
+func TestStageLabels(t *testing.T) {
+	fake := &fakeUpdater{}
+	h := newHarness(t, available(), SelfUpdate{Updater: fake})
+
+	fake.apply = func(_ context.Context, report func(Progress)) error {
+		steps := []struct {
+			p           Progress
+			stage       string
+			stats       string
+			determinate bool
+		}{
+			{Progress{Stage: StageVerifying, VerificationLabel: "SHA-256 checksum"}, "Verifying SHA-256 checksum…", "", false},
+			{Progress{Stage: StageVerifying, Current: 50, Total: 100, VerificationLabel: "SHA-256 checksum"}, "Verifying SHA-256 checksum…", "50%", true},
+			{Progress{Stage: StageExtracting}, "Extracting executable…", "", false},
+			{Progress{Stage: StageInstalling}, "Installing update…", "", false},
+		}
+
+		for _, step := range steps {
+			step.p.AssetName = testAsset
+			report(step.p)
+			h.tick()
+
+			if h.last.stage != step.stage || h.last.stats != step.stats || h.last.determinate != step.determinate {
+				t.Fatalf("%+v rendered as %+v", step.p, h.last)
+			}
+		}
+
+		return nil
+	}
+
+	h.start()
+}
+
+func TestVerificationWithoutALabelIsGeneric(t *testing.T) {
+	fake := &fakeUpdater{}
+	h := newHarness(t, available(), SelfUpdate{Updater: fake})
+
+	fake.apply = func(_ context.Context, report func(Progress)) error {
+		report(Progress{Stage: StageVerifying})
+
+		if want := "Verifying downloaded file…"; h.last.stage != want {
+			t.Fatalf("stage = %q, want %q", h.last.stage, want)
+		}
+
+		return nil
+	}
+
+	h.start()
+}
+
+func TestCancelReturnsToARetryableState(t *testing.T) {
+	fake := &fakeUpdater{}
+	h := newHarness(t, available(), SelfUpdate{Updater: fake})
+
+	fake.apply = func(ctx context.Context, report func(Progress)) error {
+		report(Progress{Stage: StageDownloading})
+
+		if h.last.actionLabel != "Cancel" || !h.last.actionEnabled || !h.last.closeEnabled {
+			t.Fatalf("running: %+v", h.last)
+		}
+
+		// Review focus: the second click of a double click must not cancel.
+		h.advance(100 * time.Millisecond)
+		h.c.activate()
+
+		if ctx.Err() != nil {
+			t.Fatal("a double click canceled the update")
+		}
+
+		h.advance(time.Second)
+		h.c.activate()
+
+		if ctx.Err() == nil {
+			t.Fatal("Cancel did not cancel the context")
+		}
+
+		if h.last.actionLabel != "Canceling…" || h.last.actionEnabled {
+			t.Fatalf("canceling: %+v", h.last)
+		}
+
+		h.c.activate() // a further click starts nothing
+
+		return fmt.Errorf("downloading: %w", ctx.Err())
+	}
+
+	h.start()
+
+	v := h.last
+	if v.message != "Update canceled" || v.isError || v.actionLabel != "Retry" || !v.actionEnabled || v.showProgress {
+		t.Fatalf("after cancel: %+v", v)
+	}
+
+	if fake.applies != 1 || h.tick != nil {
+		t.Fatalf("applies = %d, ticker still running = %v", fake.applies, h.tick != nil)
+	}
+
+	fake.apply = nil
+
+	h.c.activate()
+	h.run()
+
+	if fake.applies != 2 || !h.last.isSuccess {
+		t.Fatalf("retry: applies = %d, %+v", fake.applies, h.last)
+	}
+}
+
+// Review focus: when the cancellation came too late, the truth wins.
+func TestSuccessAfterCancelIsReportedAsSuccess(t *testing.T) {
+	fake := &fakeUpdater{}
+	h := newHarness(t, available(), SelfUpdate{Updater: fake})
+
+	fake.apply = func(_ context.Context, report func(Progress)) error {
+		report(Progress{Stage: StageDownloading})
+		h.advance(time.Second)
+		h.c.activate()
+
+		return nil
+	}
+
+	h.start()
+
+	if !h.last.isSuccess {
+		t.Fatalf("got %+v", h.last)
+	}
+}
+
+func TestClosingCancelsAndSilencesTheRun(t *testing.T) {
+	fake := &fakeUpdater{}
+	h := newHarness(t, available(), SelfUpdate{Updater: fake})
+
+	fake.apply = func(ctx context.Context, report func(Progress)) error {
+		report(Progress{Stage: StageDownloading})
+
+		if !h.c.closeRequested() {
+			t.Fatal("close refused while downloading")
+		}
+
+		if ctx.Err() == nil {
+			t.Fatal("close did not cancel")
+		}
+
+		renders := h.renders
+
+		report(Progress{Stage: StageVerifying})
+		h.tick()
+
+		if h.renders != renders {
+			t.Fatal("a closed dialog was updated")
+		}
+
+		return ctx.Err()
+	}
+
+	h.start()
+
+	h.c.show()
+
+	if h.last.message != "Update canceled" || h.last.actionLabel != "Retry" {
+		t.Fatalf("reopened: %+v", h.last)
+	}
+}
+
+func TestInstallingRefusesCancelAndClose(t *testing.T) {
+	fake := &fakeUpdater{}
+	h := newHarness(t, available(), SelfUpdate{Updater: fake})
+
+	fake.apply = func(ctx context.Context, report func(Progress)) error {
+		report(Progress{Stage: StageInstalling})
+
+		if h.last.actionEnabled || h.last.closeEnabled {
+			t.Fatalf("installing: %+v", h.last)
+		}
+
+		h.advance(time.Second)
+		h.c.activate()
+
+		if h.c.closeRequested() {
+			t.Fatal("close accepted while installing")
+		}
+
+		if ctx.Err() != nil {
+			t.Fatal("the installation was canceled")
+		}
+
+		return nil
+	}
+
+	h.start()
+
+	if !h.last.closeEnabled {
+		t.Fatalf("close still disabled: %+v", h.last)
+	}
+}
+
+func TestDuplicateActivationStartsOneUpdate(t *testing.T) {
+	fake := &fakeUpdater{}
+	h := newHarness(t, available(), SelfUpdate{Updater: fake})
+	h.ready()
+	h.c.activate()
+	h.c.activate()
+	h.run()
+
+	if fake.applies != 1 {
+		t.Fatalf("applies = %d", fake.applies)
+	}
+}
+
+func TestSuccessOffersRestartOnlyWithAHandler(t *testing.T) {
+	const success = "Update installed successfully. Restart required to use the new version."
+
+	t.Run("without handler", func(t *testing.T) {
+		h := newHarness(t, available(), SelfUpdate{Updater: &fakeUpdater{}})
+		h.start()
+
+		if h.last.message != success || h.last.actionVisible || !h.last.closeEnabled {
+			t.Fatalf("got %+v", h.last)
+		}
+	})
+
+	t.Run("with failing then working handler", func(t *testing.T) {
+		restarts := 0
+		failure := errors.New("unsaved work")
+
+		h := newHarness(t, available(), SelfUpdate{Updater: &fakeUpdater{}, Restart: func() error {
+			restarts++
+
+			return failure
+		}})
+		h.start()
+
+		if h.last.message != success || h.last.actionLabel != "Restart" || !h.last.actionEnabled || restarts != 0 {
+			t.Fatalf("got %+v after %d restarts", h.last, restarts)
+		}
+
+		h.c.activate()
+
+		if restarts != 1 || !h.last.isError || h.last.detail != "unsaved work" || h.last.actionLabel != "Restart" {
+			t.Fatalf("failed restart: %+v", h.last)
+		}
+
+		failure = nil
+
+		h.c.activate()
+
+		if restarts != 2 || h.last.isError || h.last.message != success {
+			t.Fatalf("second restart: %+v", h.last)
+		}
+	})
+}
+
+func TestApplyFailures(t *testing.T) {
+	tests := []struct {
+		name      string
+		err       error
+		message   string
+		detail    string
+		retryable bool
+	}{
+		{"plain error", errors.New("boom"), "The update failed", "boom", true},
+		{
+			"retryable", &Error{Summary: "The download failed verification", Retryable: true, Err: errors.New("digest")},
+			"The download failed verification", "digest", true,
+		},
+		{
+			"replaced", &Error{Summary: "May already be replaced", Err: context.Canceled},
+			"May already be replaced", "context canceled", false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fake := &fakeUpdater{apply: func(context.Context, func(Progress)) error { return tt.err }}
+			h := newHarness(t, available(), SelfUpdate{Updater: fake})
+			h.start()
+
+			v := h.last
+			if !v.isError || v.message != tt.message || v.detail != tt.detail || v.actionEnabled != tt.retryable {
+				t.Fatalf("got %+v", v)
+			}
+
+			h.c.activate()
+			h.run()
+
+			want := 1
+			if tt.retryable {
+				want = 2
+			}
+
+			if fake.applies != want {
+				t.Fatalf("applies = %d, want %d", fake.applies, want)
+			}
+		})
+	}
+}
+
+func TestEventsAfterApplyReturnedAreDropped(t *testing.T) {
+	var late func(Progress)
+
+	fake := &fakeUpdater{apply: func(_ context.Context, report func(Progress)) error {
+		late = report
+
+		return nil
+	}}
+	h := newHarness(t, available(), SelfUpdate{Updater: fake})
+	h.start()
+
+	renders := h.renders
+
+	late(Progress{Stage: StageDownloading})
+
+	if h.renders != renders || !h.last.isSuccess {
+		t.Fatalf("a stale event changed the dialog: %+v", h.last)
+	}
+}
+
+// Review focus: hiding during the preflight must not leave "Checking…".
+func TestReopeningAfterAClosedPreflightChecksAgain(t *testing.T) {
+	var canceled bool
+
+	fake := &fakeUpdater{}
+	h := newHarness(t, available(), SelfUpdate{Updater: fake})
+	fake.check = func(ctx context.Context) { canceled = ctx.Err() != nil }
+
+	h.c.show()
+	h.c.closeRequested()
+	h.run()
+
+	if !canceled {
+		t.Fatal("close did not cancel the preflight")
+	}
+
+	h.ready()
+
+	if fake.checks != 2 {
+		t.Fatalf("checks = %d", fake.checks)
+	}
+}
+
+// Progress arrives on a worker goroutine while the UI goroutine renders;
+// run with -race.
+func TestProgressDeliveryAcrossGoroutines(t *testing.T) {
+	ui := make(chan func(), 1024)
+	done := make(chan struct{})
+
+	var wg sync.WaitGroup
+
+	var last view
+
+	fake := &fakeUpdater{apply: func(_ context.Context, report func(Progress)) error {
+		for i := range int64(500) {
+			report(Progress{Stage: StageDownloading, AssetName: testAsset, Current: i, Total: 500})
+		}
+
+		report(Progress{Stage: StageInstalling})
+
+		return nil
+	}}
+
+	c := newController(available(), SelfUpdate{Updater: fake}, controllerDeps{
+		spawn:    func(job func()) { wg.Go(job) },
+		dispatch: func(f func()) { ui <- f },
+		now:      time.Now,
+		ticker:   newTicker(time.Millisecond),
+		render:   func(v view) { last = v },
+	})
+
+	c.show()
+	wg.Wait()
+
+	for len(ui) > 0 {
+		(<-ui)()
+	}
+
+	c.activate()
+
+	go func() {
+		wg.Wait()
+		close(done)
+	}()
+
+	for {
+		select {
+		case f := <-ui:
+			f()
+		case <-done:
+			for len(ui) > 0 {
+				(<-ui)()
+			}
+
+			if !last.isSuccess {
+				t.Fatalf("final view: %+v", last)
+			}
+
+			return
+		}
+	}
+}

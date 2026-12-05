@@ -34,7 +34,8 @@ type SelfUpdate struct {
 }
 
 // Updater is what the dialog needs from a self-update implementation. Both
-// methods are called outside the UI goroutine, one at a time per dialog.
+// methods are called outside the UI goroutine. A dialog runs one Apply at a
+// time; a canceled Check may still be returning when the next one starts.
 type Updater interface {
 	// Check reports whether result could be applied, without applying it,
 	// and returns the file name of the asset that would be installed. The
