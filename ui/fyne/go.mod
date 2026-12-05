@@ -4,7 +4,7 @@ go 1.25.0
 
 require (
 	fyne.io/fyne/v2 v2.7.4
-	github.com/skobkin/go4updates v0.1.1-0.20261205063153-3ceda2c786ed
+	github.com/skobkin/go4updates v0.2.0
 )
 
 require (
