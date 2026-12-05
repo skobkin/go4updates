@@ -16,13 +16,10 @@ import (
 	"log"
 	"os"
 	"os/exec"
-	"sync/atomic"
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/app"
 	"fyne.io/fyne/v2/container"
-	"fyne.io/fyne/v2/dialog"
-	"fyne.io/fyne/v2/widget"
 
 	updates "github.com/skobkin/go4updates"
 	"github.com/skobkin/go4updates/source/github"
@@ -62,15 +59,15 @@ func main() {
 		})
 	}
 
-	window.SetContent(container.NewCenter(widget.NewButton("Check for updates", func() {
-		go check(window, selfUpdate)
-	})))
+	button := newCheckButton(func(done func()) { go check(window, selfUpdate, done) })
+	window.SetContent(container.NewCenter(button))
 	window.Resize(fyne.NewSize(800, 700))
 
 	// Reaching this point is the health check of this example; a real
 	// application should verify more before retiring the previous version.
+	// Checking for updates stays disabled until the cleanup is done.
 	application.Lifecycle().SetOnStarted(func() {
-		go confirmHealthy(context.Background())
+		go cleanUpThenEnable(context.Background(), confirmHealthy, button, fyne.Do)
 	})
 
 	window.ShowAndRun()
@@ -89,18 +86,10 @@ func logOutcome(applied update.Applied, err error) {
 }
 
 // check looks for a release and shows the dialog with the outcome.
-func check(window fyne.Window, selfUpdate update.SelfUpdate) {
+func check(window fyne.Window, selfUpdate update.SelfUpdate, done func()) {
 	result, err := latest(context.Background())
 
-	fyne.Do(func() {
-		if err != nil {
-			dialog.ShowError(err, window)
-
-			return
-		}
-
-		update.ShowDialog(window, result, update.Options{SelfUpdate: selfUpdate})
-	})
+	fyne.Do(func() { present(window, result, err, selfUpdate, done) })
 }
 
 func latest(ctx context.Context) (updates.Result, error) {
@@ -112,28 +101,6 @@ func latest(ctx context.Context) (updates.Result, error) {
 	return updates.NewChecker(updates.CheckerOptions{}).Check(ctx, updates.Target{
 		CurrentVersion: currentVersion,
 		Source:         source,
-	})
-}
-
-// installGuard remembers that an installation is in progress.
-type installGuard struct {
-	update.Updater
-
-	installing atomic.Bool
-}
-
-// Apply implements update.Updater.
-func (g *installGuard) Apply(
-	ctx context.Context, result updates.Result, onProgress func(update.Progress),
-) (update.Applied, error) {
-	defer g.installing.Store(false)
-
-	return g.Updater.Apply(ctx, result, func(p update.Progress) {
-		if p.Stage == update.StageInstalling {
-			g.installing.Store(true)
-		}
-
-		onProgress(p)
 	})
 }
 

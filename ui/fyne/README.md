@@ -108,14 +108,17 @@ An update is offered only when all of these allow it:
 Two things remain the application's job:
 
 - The dialog never removes the previous executable. Call
-  `updater.Cleanup` after the next healthy start.
+  `updater.Cleanup` after the next healthy start, and let it finish before
+  offering an update: it retires whatever backup it finds, including one made
+  by an update that ran first.
 - The dialog does not intercept closing the parent window. Use
   `window.SetCloseIntercept` if the application must not exit while an
   installation runs.
 
 [`examples/fyne-selfupdate`](examples/fyne-selfupdate/) is a complete
-application with both build variants. Resolve `os.Executable` at startup,
-before any update, if your restart handler needs it.
+application with both build variants. It enables checking only after its
+startup cleanup and allows one dialog and one attempt at a time. Resolve
+`os.Executable` at startup, before any update, if your restart handler needs it.
 
 A custom `update.Updater` can replace the adapter; return `*update.Error` to
 control the summary shown and whether Retry is offered, and report
