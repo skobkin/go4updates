@@ -207,3 +207,26 @@ func TestSelfUpdateDialogStaysCloseToTheViewOnlyHeight(t *testing.T) {
 		t.Fatalf("self-update dialog is %v high, want at most %v", got, limit)
 	}
 }
+
+// A hidden dialog is no longer rendered, so closing it must itself stop the
+// infinite bar's animation.
+func TestHidingStopsTheInfiniteBar(t *testing.T) {
+	fake := &fakeUpdater{}
+	h := newDialogHarness(t, SelfUpdate{Updater: fake})
+	h.d.Show()
+	h.run()
+
+	fake.apply = func(ctx context.Context, report func(Progress)) error {
+		report(Progress{Stage: StageDownloading, AssetName: testAsset})
+		h.d.Hide()
+
+		if h.d.panel.busy.Visible() {
+			t.Fatal("the infinite bar still runs in a hidden dialog")
+		}
+
+		return ctx.Err()
+	}
+
+	test.Tap(h.d.panel.action)
+	h.run()
+}

@@ -64,6 +64,9 @@ func (d *selfUpdateDialog) Show() {
 // nothing while an update is being installed.
 func (d *selfUpdateDialog) Hide() {
 	if d.controller.closeRequested() {
+		// Nothing is rendered from here on until Show, so stop the
+		// animation now.
+		d.panel.busy.Hide()
 		d.CustomDialog.Hide()
 	}
 }
