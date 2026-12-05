@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"strings"
 	"syscall"
 	"testing"
 
@@ -12,13 +13,81 @@ import (
 	"github.com/skobkin/go4updates/ui/fyne/update"
 )
 
+// replacedSummary must not promise that restarting works: the program file may
+// be gone.
+const replacedSummary = "The update did not finish cleanly: the program file may have changed or be missing. " +
+	"It may need to be recovered before the application can start again."
+
+func TestPresentApply(t *testing.T) {
+	const notInstalled = "The update could not be installed; the current version was not changed"
+
+	paths := selfupdate.Applied{Path: "/opt/app/app", Backup: "/opt/app/app.go4updates.old"}
+
+	tests := []struct {
+		name       string
+		done       selfupdate.Applied
+		cause      error
+		installing bool
+		summary    string
+		retryable  bool
+		detail     []string
+	}{
+		{
+			name: "replaced", done: paths, installing: true,
+			cause: selfupdate.ErrReplaced, summary: replacedSummary,
+			detail: []string{`"/opt/app/app"`, `"/opt/app/app.go4updates.old"`},
+		},
+		{
+			name: "replaced without a backup", done: selfupdate.Applied{Path: "/opt/app/app"}, installing: true,
+			cause: selfupdate.ErrReplaced, summary: replacedSummary,
+			detail: []string{`"/opt/app/app"`, "no previous version kept"},
+		},
+		{
+			name: "ordinary installation failure", installing: true,
+			cause: errors.New("rename failed"), summary: notInstalled, retryable: true,
+		},
+		{
+			name: "classified installation failure", installing: true,
+			cause: fs.ErrPermission, summary: "Cannot write to the installation directory",
+		},
+		{name: "earlier failure", cause: errors.New("connection reset"), summary: "The update failed", retryable: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := presentApply(tt.done, tt.cause, tt.installing)
+
+			var typed *update.Error
+			if !errors.As(err, &typed) || !errors.Is(err, tt.cause) {
+				t.Fatalf("got %v", err)
+			}
+
+			if typed.Summary != tt.summary || typed.Retryable != tt.retryable {
+				t.Fatalf("got %q retryable=%v, want %q retryable=%v",
+					typed.Summary, typed.Retryable, tt.summary, tt.retryable)
+			}
+
+			for _, want := range tt.detail {
+				if !strings.Contains(typed.Err.Error(), want) {
+					t.Errorf("detail %q lacks %q", typed.Err.Error(), want)
+				}
+			}
+		})
+	}
+
+	if err := presentApply(paths, nil, true); err != nil {
+		t.Errorf("success = %#v", err)
+	}
+}
+
 func TestPresentKeepsTheCauseAndClassifies(t *testing.T) {
 	const (
-		replaced = "The executable may already have been replaced; restart the application to finish or recover"
-		cannot   = "Cannot write to the installation directory"
-		unpack   = "The downloaded release could not be unpacked"
-		platform = "No download for this platform"
-		none     = "No update is available"
+		cannot    = "Cannot write to the installation directory"
+		unpack    = "The downloaded release could not be unpacked"
+		missing   = "No download for this platform"
+		ambiguous = "Several downloads match this platform, so none was chosen"
+		unusable  = "The installed program is not a regular executable file"
+		none      = "No update is available"
 	)
 
 	tests := []struct {
@@ -27,16 +96,16 @@ func TestPresentKeepsTheCauseAndClassifies(t *testing.T) {
 		retryable bool
 	}{
 		// ErrReplaced wins over everything joined to it.
-		{errors.Join(context.Canceled, selfupdate.ErrReplaced), replaced, false},
-		{errors.Join(fs.ErrPermission, selfupdate.ErrReplaced), replaced, false},
+		{errors.Join(context.Canceled, selfupdate.ErrReplaced), replacedSummary, false},
+		{errors.Join(fs.ErrPermission, selfupdate.ErrReplaced), replacedSummary, false},
 		{context.Canceled, "Update canceled", true},
 		{selfupdate.ErrNoRelease, none, false},
 		{selfupdate.ErrNotUpdateAvailable, none, false},
-		{selfupdate.ErrNoMatchingAsset, platform, false},
-		{selfupdate.ErrAmbiguousAsset, platform, false},
+		{selfupdate.ErrNoMatchingAsset, missing, false},
+		{selfupdate.ErrAmbiguousAsset, ambiguous, false},
 		{selfupdate.ErrBackupExists, "A previous update is awaiting confirmation; restart the application", false},
-		{selfupdate.ErrTargetNotRegular, cannot, false},
-		{selfupdate.ErrTargetNotExecutable, cannot, false},
+		{selfupdate.ErrTargetNotRegular, unusable, false},
+		{selfupdate.ErrTargetNotExecutable, unusable, false},
 		{fs.ErrPermission, cannot, false},
 		{syscall.EROFS, cannot, false},
 		{selfupdate.ErrChecksumMismatch, "The download failed verification", true},

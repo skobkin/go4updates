@@ -66,8 +66,12 @@ func (a adapter) Apply(
 	ctx context.Context, result updates.Result, onProgress func(update.Progress),
 ) (update.Applied, error) {
 	label := a.updater.VerificationDescription()
+	installing := false
 
 	done, err := a.updater.ApplyWithProgress(ctx, result, func(p selfupdate.Progress) {
+		// The core calls back on this goroutine.
+		installing = installing || p.Stage == selfupdate.StageInstalling
+
 		if onProgress == nil {
 			return
 		}
@@ -81,7 +85,7 @@ func (a adapter) Apply(
 		})
 	})
 
-	return applied(done), present(err)
+	return applied(done), presentApply(done, err, installing)
 }
 
 // applied translates what the core reports it did.

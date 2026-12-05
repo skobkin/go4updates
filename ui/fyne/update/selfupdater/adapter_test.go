@@ -193,6 +193,37 @@ func TestAdapterReportsAChecksumMismatch(t *testing.T) {
 	assertContent(t, f.target, oldPayload)
 }
 
+func TestAdapterReportsAFailedInstallation(t *testing.T) {
+	f := newFixture(t, goodDigest)
+
+	_, err := f.updater.Apply(context.Background(), f.result, func(p update.Progress) {
+		if p.Stage != update.StageInstalling {
+			return
+		}
+
+		// Take the staged executable away, so that installing it fails.
+		staged, err := filepath.Glob(filepath.Join(filepath.Dir(f.target), appName+".go4updates.new*"))
+		if err != nil || len(staged) != 1 {
+			t.Fatalf("staged files: %v, %v", staged, err)
+		}
+
+		if err := os.Remove(staged[0]); err != nil {
+			t.Fatal(err)
+		}
+	})
+
+	var typed *update.Error
+	if !errors.As(err, &typed) || !typed.Retryable {
+		t.Fatalf("got %v", err)
+	}
+
+	if want := "The update could not be installed; the current version was not changed"; typed.Summary != want {
+		t.Fatalf("summary = %q, want %q (%v)", typed.Summary, want, err)
+	}
+
+	assertContent(t, f.target, oldPayload)
+}
+
 func TestAdapterRefusesResultsWithoutAnUpdate(t *testing.T) {
 	f := newFixture(t, goodDigest)
 
