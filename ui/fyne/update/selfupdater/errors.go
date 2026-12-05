@@ -39,8 +39,11 @@ var presentations = []presentation{
 		summary: "Several downloads match this platform, so none was chosen",
 	},
 	{
-		causes:  []error{selfupdate.ErrBackupExists},
-		summary: "A previous update is awaiting confirmation; restart the application",
+		// Conditional advice only: after an interrupted Windows installation
+		// the backup exists while the program file is missing.
+		causes: []error{selfupdate.ErrBackupExists},
+		summary: "A previous update is awaiting confirmation. " +
+			"If the program file is missing, recover it before restarting the application.",
 	},
 	{
 		causes:  []error{selfupdate.ErrTargetNotRegular, selfupdate.ErrTargetNotExecutable},

@@ -88,6 +88,10 @@ func TestPresentKeepsTheCauseAndClassifies(t *testing.T) {
 		ambiguous = "Several downloads match this platform, so none was chosen"
 		unusable  = "The installed program is not a regular executable file"
 		none      = "No update is available"
+		// Conditional advice only: after an interrupted Windows installation
+		// the backup exists while the program file is missing.
+		awaiting = "A previous update is awaiting confirmation. " +
+			"If the program file is missing, recover it before restarting the application."
 	)
 
 	tests := []struct {
@@ -103,7 +107,7 @@ func TestPresentKeepsTheCauseAndClassifies(t *testing.T) {
 		{selfupdate.ErrNotUpdateAvailable, none, false},
 		{selfupdate.ErrNoMatchingAsset, missing, false},
 		{selfupdate.ErrAmbiguousAsset, ambiguous, false},
-		{selfupdate.ErrBackupExists, "A previous update is awaiting confirmation; restart the application", false},
+		{selfupdate.ErrBackupExists, awaiting, false},
 		{selfupdate.ErrTargetNotRegular, unusable, false},
 		{selfupdate.ErrTargetNotExecutable, unusable, false},
 		{fs.ErrPermission, cannot, false},
