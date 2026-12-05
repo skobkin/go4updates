@@ -29,6 +29,14 @@ type Verifier interface {
 	Verify(ctx context.Context, release updates.Release, asset updates.Asset, data io.Reader) error
 }
 
+// VerificationDescriber is optionally implemented by a [Verifier] that can
+// name what it checks, so that user interfaces can report it truthfully.
+type VerificationDescriber interface {
+	// VerificationDescription returns a short noun phrase naming the check,
+	// such as "SHA-256 checksum", suitable for "Verifying <phrase>".
+	VerificationDescription() string
+}
+
 // ChecksumVerifier verifies the SHA-256 digest of a downloaded asset
 // against a checksum asset published alongside it in the same release.
 //
@@ -60,8 +68,16 @@ type ChecksumVerifier struct {
 	downloader *Downloader
 }
 
-// compile-time check that ChecksumVerifier implements Verifier.
-var _ Verifier = (*ChecksumVerifier)(nil)
+// compile-time checks of the interfaces ChecksumVerifier implements.
+var (
+	_ Verifier              = (*ChecksumVerifier)(nil)
+	_ VerificationDescriber = (*ChecksumVerifier)(nil)
+)
+
+// VerificationDescription implements [VerificationDescriber].
+func (v *ChecksumVerifier) VerificationDescription() string {
+	return "SHA-256 checksum"
+}
 
 // NewChecksumVerifier creates a ChecksumVerifier from opts. It understands
 // [WithHTTPClient] and [WithAllowHTTP]. The checksum download limit is

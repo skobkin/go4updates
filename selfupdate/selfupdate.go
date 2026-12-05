@@ -170,6 +170,18 @@ func (u *Updater) SelectAsset(release updates.Release) (updates.Asset, error) {
 	return selectAsset(release.Assets, u.matcher)
 }
 
+// VerificationDescription names what the configured [Verifier] checks. It is
+// empty when the verifier does not implement [VerificationDescriber] and when
+// verification is disabled with [WithInsecureSkipVerify]; callers should then
+// use a generic wording and never assume which check runs.
+func (u *Updater) VerificationDescription() string {
+	if describer, ok := u.verifier.(VerificationDescriber); ok {
+		return describer.VerificationDescription()
+	}
+
+	return ""
+}
+
 // acquireLifecycle takes the Updater-wide lifecycle lock, returning a
 // release function. Apply holds it for the whole pipeline and Cleanup for
 // its sweep, so a concurrent Cleanup can never remove the download or

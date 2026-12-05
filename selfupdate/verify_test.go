@@ -7,8 +7,10 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -395,5 +397,44 @@ func TestHexDigestContextCancelMidStream(t *testing.T) {
 
 	if digest != "" {
 		t.Fatalf("digest = %q on failure, want empty", digest)
+	}
+}
+
+// describingVerifier is a custom verifier that names what it checks.
+type describingVerifier struct{ VerifierFunc }
+
+func (describingVerifier) VerificationDescription() string { return "minisign signature" }
+
+// The Updater reports what its verifier checks only when the verifier says
+// so: a UI must never name a check that was not performed.
+func TestUpdaterVerificationDescription(t *testing.T) {
+	accept := VerifierFunc(func(context.Context, updates.Release, updates.Asset, io.Reader) error {
+		return nil
+	})
+
+	tests := []struct {
+		name string
+		opts []Option
+		want string
+	}{
+		{name: "default checksum verifier", want: "SHA-256 checksum"},
+		{name: "custom describer", opts: []Option{WithVerifier(describingVerifier{accept})}, want: "minisign signature"},
+		{name: "custom non-describer", opts: []Option{WithVerifier(accept)}, want: ""},
+		{name: "verification skipped", opts: []Option{WithInsecureSkipVerify()}, want: ""},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			opts := append([]Option{WithTargetPath(filepath.Join(t.TempDir(), "example-app"))}, tt.opts...)
+
+			updater, err := New(opts...)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if got := updater.VerificationDescription(); got != tt.want {
+				t.Fatalf("VerificationDescription() = %q, want %q", got, tt.want)
+			}
+		})
 	}
 }

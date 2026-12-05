@@ -489,6 +489,12 @@ offering cancellation — the installer may still abort cleanly just before the
 replacement, but it may also already have taken effect (`errors.Is(err,
 selfupdate.ErrReplaced)`), and canceling never implies undoing it.
 
+To label the verification stage truthfully, ask the updater what it checks:
+`updater.VerificationDescription()` returns `"SHA-256 checksum"` for the
+built-in verifier. A custom `Verifier` names its own check by implementing
+`selfupdate.VerificationDescriber`; otherwise, and when verification is
+skipped, the description is empty and a UI should use generic wording.
+
 ### Installation preflight
 
 `CheckInstallability` reports — best effort and advisory — whether an update
