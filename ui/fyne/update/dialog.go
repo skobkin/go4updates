@@ -32,6 +32,10 @@ const (
 const (
 	changelogMinWidth  = float32(480)
 	changelogMinHeight = float32(280)
+
+	// selfUpdateChangelogMinHeight is used instead when the self-update
+	// section takes part of the room, so the dialog stays about as high.
+	selfUpdateChangelogMinHeight = float32(180)
 )
 
 // Options configures [NewDialog].
@@ -52,6 +56,10 @@ type Options struct {
 	// fallback was applied. A nil function opens the URL through the
 	// running Fyne application.
 	OpenURL func(string) error
+
+	// SelfUpdate optionally lets the user apply the update from the dialog.
+	// The zero value keeps the dialog view-only.
+	SelfUpdate SelfUpdate
 }
 
 // dialogContent holds the parts of an update dialog a caller may want to
@@ -80,7 +88,20 @@ type dialogContent struct {
 // An empty feed is a normal outcome and is presented as such: the dialog
 // shows that no release information is available instead of failing. The
 // dialog is not shown; call Show, or use [ShowDialog], to show it.
+//
+// With [Options.SelfUpdate] configured the dialog also has an Update action
+// and an inline progress section. Showing it runs [Updater.Check] before the
+// action is enabled. Hiding it, with Close or from code, cancels a running
+// check or download; while the update is being installed Close is disabled
+// and Hide does nothing. Closing the parent window is not intercepted: an
+// application that must not exit during an installation handles that with
+// the window's close intercept. NewDialog and the returned dialog must be
+// used on the UI goroutine.
 func NewDialog(parent fyne.Window, result updates.Result, opts Options) dialog.Dialog {
+	if opts.SelfUpdate.Updater != nil || opts.SelfUpdate.Disabled {
+		return newSelfUpdateDialog(parent, result, opts, fyneDeps())
+	}
+
 	content := newDialogContent(result, opts)
 
 	releaseDialog := dialog.NewCustomWithoutButtons(dialogTitle, content.root, parent)
@@ -97,15 +118,20 @@ func ShowDialog(parent fyne.Window, result updates.Result, opts Options) {
 	NewDialog(parent, result, opts).Show()
 }
 
-// newDialogContent builds the dialog body and its release action.
-func newDialogContent(result updates.Result, opts Options) dialogContent {
-	content := dialogContent{
-		root: container.NewVBox(
-			newVersionHeader(result),
-			newStatusLabel(result),
-			newChangelogBody(result, opts),
-		),
+// newDialogContent builds the dialog body and its release action. Extra
+// objects are placed between the status line and the changelog.
+func newDialogContent(result updates.Result, opts Options, extra ...fyne.CanvasObject) dialogContent {
+	objects := []fyne.CanvasObject{newVersionHeader(result), newStatusLabel(result)}
+	objects = append(objects, extra...)
+
+	height := changelogMinHeight
+	if len(extra) > 0 {
+		height = selfUpdateChangelogMinHeight
 	}
+
+	objects = append(objects, newChangelogBody(result, opts, height))
+
+	content := dialogContent{root: container.NewVBox(objects...)}
 
 	content.openURL = releaseURL(result)
 	content.open = newOpenButton(content.openURL, opts)
@@ -140,7 +166,7 @@ func newStatusLabel(result updates.Result) fyne.CanvasObject {
 // newChangelogBody builds the scrollable release notes, rendered from the raw
 // release bodies. A feed without release bodies shows a short note instead of
 // an empty scroll area.
-func newChangelogBody(result updates.Result, opts Options) fyne.CanvasObject {
+func newChangelogBody(result updates.Result, opts Options, minHeight float32) fyne.CanvasObject {
 	changelog := releasefmt.Changelog(result.Feed.Releases, opts.Format)
 	if changelog == "" {
 		notes := widget.NewLabel(noNotesText)
@@ -153,7 +179,7 @@ func newChangelogBody(result updates.Result, opts Options) fyne.CanvasObject {
 	notes.Wrapping = fyne.TextWrapWord
 
 	body := container.NewVScroll(notes)
-	body.SetMinSize(fyne.NewSize(changelogMinWidth, changelogMinHeight))
+	body.SetMinSize(fyne.NewSize(changelogMinWidth, minHeight))
 
 	return body
 }
