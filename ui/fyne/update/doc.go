@@ -18,7 +18,8 @@
 // Self-update is opt-in through [Options.SelfUpdate]. With it the dialog
 // offers to apply the update, shows download, verification, extraction and
 // installation progress, and offers a restart through the application's own
-// handler. It never updates without the user asking, never terminates the
+// handler. SelfUpdate.OnApplied reports the outcome of every attempt to the
+// application. It never updates without the user asking, never terminates the
 // process, and never cleans up the previous executable: call
 // selfupdate.Updater.Cleanup after the next healthy start. This package does
 // not import selfupdate; the selfupdater subpackage connects the two, so a

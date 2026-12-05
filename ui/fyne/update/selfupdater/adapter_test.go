@@ -133,7 +133,7 @@ func TestAdapterAppliesARealUpdate(t *testing.T) {
 
 	var stages []update.Stage
 
-	err = f.updater.Apply(context.Background(), f.result, func(p update.Progress) {
+	applied, err := f.updater.Apply(context.Background(), f.result, func(p update.Progress) {
 		if len(stages) == 0 || stages[len(stages)-1] != p.Stage {
 			stages = append(stages, p.Stage)
 		}
@@ -156,6 +156,12 @@ func TestAdapterAppliesARealUpdate(t *testing.T) {
 
 	assertContent(t, f.target, newPayload)
 
+	if applied.Version != "2.0.0" || applied.Asset.Name != asset || applied.Backup != applied.Path+selfupdate.BackupSuffix {
+		t.Fatalf("applied = %+v", applied)
+	}
+
+	assertContent(t, applied.Path, newPayload)
+
 	// The backup is left for the application to retire.
 	assertContent(t, f.target+selfupdate.BackupSuffix, oldPayload)
 
@@ -174,7 +180,10 @@ func TestAdapterAppliesARealUpdate(t *testing.T) {
 func TestAdapterReportsAChecksumMismatch(t *testing.T) {
 	f := newFixture(t, func([]byte) string { return goodDigest([]byte("something else")) })
 
-	err := f.updater.Apply(context.Background(), f.result, func(update.Progress) {})
+	applied, err := f.updater.Apply(context.Background(), f.result, func(update.Progress) {})
+	if applied != (update.Applied{}) {
+		t.Fatalf("an untouched installation reported %+v", applied)
+	}
 
 	var typed *update.Error
 	if !errors.As(err, &typed) || !typed.Retryable || !errors.Is(err, selfupdate.ErrChecksumMismatch) {

@@ -50,6 +50,8 @@ release:
 
 ```go
 import (
+    "log"
+
     "github.com/skobkin/go4updates/selfupdate"
     fyneupdate "github.com/skobkin/go4updates/ui/fyne/update"
     "github.com/skobkin/go4updates/ui/fyne/update/selfupdater"
@@ -65,6 +67,15 @@ fyneupdate.ShowDialog(window, result, fyneupdate.Options{
         Updater: selfupdater.New(updater),
         // Optional. Save state, start the new version, and quit.
         Restart: restart,
+        // Optional. Called once for every attempt, off the UI goroutine.
+        OnApplied: func(applied fyneupdate.Applied, err error) {
+            if err != nil {
+                // The paths are set only if the program file may have changed.
+                log.Printf("update failed (target %q, previous %q): %v", applied.Path, applied.Backup, err)
+                return
+            }
+            log.Printf("installed %s at %s", applied.Version, applied.Path)
+        },
     },
 })
 ```
@@ -75,6 +86,11 @@ verification, and extraction can be canceled, also by closing the dialog.
 Once installation starts, Close is disabled and `Hide` does nothing. Failures
 are shown with their details and offer Retry where another attempt makes
 sense. `NewDialog` and the dialog it returns must be used on the UI goroutine.
+
+`OnApplied` reports each attempt to the application, successful or not, even if
+the dialog was closed while it ran. It runs before the dialog draws the outcome,
+on the goroutine that applied the update: use `fyne.Do` for widgets and return
+quickly.
 
 An update is offered only when all of these allow it:
 
@@ -103,7 +119,9 @@ before any update, if your restart handler needs it.
 
 A custom `update.Updater` can replace the adapter; return `*update.Error` to
 control the summary shown and whether Retry is offered, and report
-`update.StageInstalling` before replacing anything.
+`update.StageInstalling` before replacing anything. Its `Apply` returns an
+`update.Applied`: the installation on success, the zero value when nothing
+changed, and the paths involved when a failure may have changed the program.
 
 ## License
 

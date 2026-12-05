@@ -219,9 +219,16 @@ func (c *controller) start() {
 	c.deps.spawn(func() {
 		defer cancel()
 
-		err := c.config.Updater.Apply(ctx, c.result, func(p Progress) { c.observe(generation, p) })
+		applied, err := c.config.Updater.Apply(ctx, c.result, func(p Progress) { c.observe(generation, p) })
 
 		stop()
+
+		// Reported here, once per call, independently of what finish makes of
+		// the outcome and of whether anything is drawn.
+		if c.config.OnApplied != nil {
+			c.config.OnApplied(applied, err)
+		}
+
 		c.finish(generation, err)
 	})
 }

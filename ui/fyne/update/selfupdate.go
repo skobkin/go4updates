@@ -31,6 +31,30 @@ type SelfUpdate struct {
 	// terminates the process itself. Without it the dialog only reports that
 	// a restart is required.
 	Restart func() error
+
+	// OnApplied, when set, receives the outcome of every [Updater.Apply] the
+	// dialog starts, exactly once, whether it succeeded, failed or was
+	// canceled, and whether or not the dialog is still shown. It runs on the
+	// goroutine that called Apply, not on the UI goroutine, and before the
+	// dialog draws the outcome: use fyne.Do to touch widgets, and return
+	// quickly.
+	OnApplied func(applied Applied, err error)
+}
+
+// Applied describes what one [Updater.Apply] did to the installation.
+type Applied struct {
+	// Version is the release version that was installed.
+	Version string
+
+	// Asset is the release asset that was installed.
+	Asset updates.Asset
+
+	// Path is the installation target path.
+	Path string
+
+	// Backup is the path of the retained previous version, empty when there
+	// is none.
+	Backup string
 }
 
 // Updater is what the dialog needs from a self-update implementation. Both
@@ -46,7 +70,11 @@ type Updater interface {
 	// Apply installs result, reporting progress synchronously on the calling
 	// goroutine. It must report [StageInstalling] before it starts replacing
 	// anything: until then the dialog offers to cancel ctx.
-	Apply(ctx context.Context, result updates.Result, onProgress func(Progress)) error
+	//
+	// On success Applied describes the installation. On a failure that left
+	// the installation untouched it is the zero value; on one that may have
+	// changed the program file it carries the paths involved.
+	Apply(ctx context.Context, result updates.Result, onProgress func(Progress)) (Applied, error)
 }
 
 // Stage is a phase of an update.

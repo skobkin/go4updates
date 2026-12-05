@@ -51,6 +51,7 @@ func main() {
 		guard := &installGuard{Updater: selfUpdate.Updater}
 		selfUpdate.Updater = guard
 		selfUpdate.Restart = func() error { return restart(application, executable) }
+		selfUpdate.OnApplied = logOutcome
 
 		// The dialog protects itself; the window around it is the
 		// application's to protect.
@@ -73,6 +74,18 @@ func main() {
 	})
 
 	window.ShowAndRun()
+}
+
+// logOutcome records every update attempt. The paths are set on success and
+// when a failure may have changed the program file.
+func logOutcome(applied update.Applied, err error) {
+	if err != nil {
+		log.Printf("update failed (target %q, previous %q): %v", applied.Path, applied.Backup, err)
+
+		return
+	}
+
+	log.Printf("installed %s at %s, previous version kept at %q", applied.Version, applied.Path, applied.Backup)
 }
 
 // check looks for a release and shows the dialog with the outcome.
@@ -110,7 +123,9 @@ type installGuard struct {
 }
 
 // Apply implements update.Updater.
-func (g *installGuard) Apply(ctx context.Context, result updates.Result, onProgress func(update.Progress)) error {
+func (g *installGuard) Apply(
+	ctx context.Context, result updates.Result, onProgress func(update.Progress),
+) (update.Applied, error) {
 	defer g.installing.Store(false)
 
 	return g.Updater.Apply(ctx, result, func(p update.Progress) {

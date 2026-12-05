@@ -62,10 +62,12 @@ func (a adapter) Check(ctx context.Context, result updates.Result) (string, erro
 }
 
 // Apply installs the release, translating the progress reports.
-func (a adapter) Apply(ctx context.Context, result updates.Result, onProgress func(update.Progress)) error {
+func (a adapter) Apply(
+	ctx context.Context, result updates.Result, onProgress func(update.Progress),
+) (update.Applied, error) {
 	label := a.updater.VerificationDescription()
 
-	_, err := a.updater.ApplyWithProgress(ctx, result, func(p selfupdate.Progress) {
+	done, err := a.updater.ApplyWithProgress(ctx, result, func(p selfupdate.Progress) {
 		if onProgress == nil {
 			return
 		}
@@ -79,7 +81,12 @@ func (a adapter) Apply(ctx context.Context, result updates.Result, onProgress fu
 		})
 	})
 
-	return present(err)
+	return applied(done), present(err)
+}
+
+// applied translates what the core reports it did.
+func applied(done selfupdate.Applied) update.Applied {
+	return update.Applied{Version: done.Version, Asset: done.Asset, Path: done.Path, Backup: done.Backup}
 }
 
 // stage translates a core stage. An unknown one is treated as installing,

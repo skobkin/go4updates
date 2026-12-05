@@ -18,6 +18,8 @@ const testAsset = "example-app_1.5.0_linux_amd64.tar.gz"
 type fakeUpdater struct {
 	checks, applies int
 
+	applied Applied // what Apply says it did
+
 	checkErr error
 	check    func(ctx context.Context) // runs inside Check
 	apply    func(ctx context.Context, report func(Progress)) error
@@ -37,14 +39,16 @@ func (f *fakeUpdater) Check(ctx context.Context, _ updates.Result) (string, erro
 	return testAsset, nil
 }
 
-func (f *fakeUpdater) Apply(ctx context.Context, _ updates.Result, report func(Progress)) error {
+func (f *fakeUpdater) Apply(ctx context.Context, _ updates.Result, report func(Progress)) (Applied, error) {
 	f.applies++
 
 	if f.apply == nil {
-		return nil
+		return f.applied, nil
 	}
 
-	return f.apply(ctx, report)
+	err := f.apply(ctx, report)
+
+	return f.applied, err
 }
 
 // harness drives a controller on the test goroutine: background work is
@@ -694,6 +698,107 @@ func TestStaleClickAfterFailureDoesNotRetry(t *testing.T) {
 
 	if fake.applies != 2 {
 		t.Fatalf("applies = %d after clicking Retry", fake.applies)
+	}
+}
+
+// outcomes records what OnApplied was told.
+type outcomes struct {
+	applied []Applied
+	errs    []error
+}
+
+func (o *outcomes) record(applied Applied, err error) {
+	o.applied = append(o.applied, applied)
+	o.errs = append(o.errs, err)
+}
+
+func installedPaths() Applied {
+	return Applied{
+		Version: "1.5.0",
+		Asset:   updates.Asset{Name: testAsset},
+		Path:    "/opt/example-app/example-app",
+		Backup:  "/opt/example-app/example-app.go4updates.old",
+	}
+}
+
+func TestOnAppliedReportsEveryAttemptOnce(t *testing.T) {
+	var got outcomes
+
+	failure := errors.New("boom")
+	fake := &fakeUpdater{apply: func(context.Context, func(Progress)) error { return failure }}
+	h := newHarness(t, available(), SelfUpdate{Updater: fake, OnApplied: got.record})
+	h.start()
+
+	if len(got.errs) != 1 || !errors.Is(got.errs[0], failure) {
+		t.Fatalf("after the failed attempt: %v", got.errs)
+	}
+
+	fake.apply, fake.applied = nil, installedPaths()
+	h.click()
+	h.run()
+	h.c.closeRequested()
+	h.c.show()
+
+	if len(got.errs) != 2 || got.errs[1] != nil || got.applied[1] != installedPaths() {
+		t.Fatalf("after the retry: %+v %v", got.applied, got.errs)
+	}
+}
+
+// The application learns the outcome whether or not anything is drawn: with
+// the dialog hidden, and before the UI has run a single dispatch.
+func TestOnAppliedDoesNotDependOnRendering(t *testing.T) {
+	var got outcomes
+
+	fake := &fakeUpdater{}
+	h := newHarness(t, available(), SelfUpdate{Updater: fake, OnApplied: got.record})
+
+	fake.apply = func(ctx context.Context, report func(Progress)) error {
+		report(Progress{Stage: StageDownloading})
+		h.c.closeRequested()
+
+		return ctx.Err()
+	}
+
+	h.ready()
+	h.click()
+	h.delayed = true
+	h.run()
+
+	if len(got.errs) != 1 || !errors.Is(got.errs[0], context.Canceled) {
+		t.Fatalf("hidden dialog: %v", got.errs)
+	}
+}
+
+// The hook runs before the outcome is drawn, so the application has seen it
+// before the user can act on it. A failure that may have changed the program
+// file keeps the paths.
+func TestOnAppliedComesBeforeTheOutcomeAndKeepsPaths(t *testing.T) {
+	replaced := &Error{Summary: "May already be replaced", Err: errors.New("sync failed")}
+	fake := &fakeUpdater{
+		applied: installedPaths(),
+		apply:   func(context.Context, func(Progress)) error { return replaced },
+	}
+
+	var (
+		h     *harness
+		calls int
+	)
+
+	h = newHarness(t, available(), SelfUpdate{Updater: fake, OnApplied: func(applied Applied, err error) {
+		calls++
+
+		if h.last.isError {
+			t.Fatalf("the outcome was already shown: %+v", h.last)
+		}
+
+		if applied != installedPaths() || !errors.Is(err, replaced) {
+			t.Fatalf("got %+v, %v", applied, err)
+		}
+	}})
+	h.start()
+
+	if calls != 1 || !h.last.isError {
+		t.Fatalf("calls = %d, view %+v", calls, h.last)
 	}
 }
 
