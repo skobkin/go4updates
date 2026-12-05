@@ -26,7 +26,9 @@ graph.
   with backup retention until application-confirmed cleanup.
 - `ui/fyne`: separate nested Go module, `github.com/skobkin/go4updates/ui/fyne`.
 - `ui/fyne/markdown`: reusable Fyne Markdown rendering with optional lazy remote images.
-- `ui/fyne/update`: Fyne update/release dialog built on core result types.
+- `ui/fyne/update`: Fyne update/release dialog built on core result types,
+  with an optional self-update workflow. It must not import `selfupdate`.
+- `ui/fyne/update/selfupdater`: adapter between the dialog and `selfupdate`.
 - `docs/wip`: local-only implementation specifications and agent tasks. This
   directory is intentionally ignored by `docs/.gitignore` and must never be committed.
 

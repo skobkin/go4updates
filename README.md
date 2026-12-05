@@ -86,6 +86,7 @@ github.com/skobkin/go4updates
 └── ui/fyne              # separate Go module
     ├── markdown
     └── update
+        └── selfupdater
 ```
 
 Using the root module does not add Fyne to the consumer's dependencies.
@@ -781,6 +782,23 @@ d.Show()
 The dialog renders the changelog through `releasefmt` and the generic Markdown
 renderer, so its presentation is customizable through `Options.Format` and
 `Options.Markdown`.
+
+The dialog can also apply the update, with progress, cancellation, and an
+application-controlled restart. This is opt-in:
+
+```go
+fyneupdate.ShowDialog(window, result, fyneupdate.Options{
+    SelfUpdate: fyneupdate.SelfUpdate{
+        Updater: selfupdater.New(updater), // updater is a *selfupdate.Updater
+        Restart: restart,
+    },
+})
+```
+
+The adapter lives in `ui/fyne/update/selfupdater`, so a build that leaves it
+out contains no self-update code. See the
+[Fyne module README](ui/fyne/README.md#self-update) for the three gates, the
+application's responsibilities, and a complete example.
 
 The generic Fyne Markdown renderer is available separately under
 `ui/fyne/markdown`, so applications can reuse it without using the update dialog.

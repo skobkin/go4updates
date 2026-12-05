@@ -11,7 +11,10 @@ Two packages:
   default; when explicitly enabled, only HTTP(S) sources are fetched, under
   configurable size and time limits.
 - [`update`](update/) — a ready-made "update available" dialog that renders
-  release notes through `releasefmt` and the `markdown` package.
+  release notes through `releasefmt` and the `markdown` package, and can
+  optionally apply the update. Its
+  [`selfupdater`](update/selfupdater/) subpackage connects it to the core
+  `selfupdate` package.
 
 ## Installation
 
@@ -37,7 +40,70 @@ fyneupdate.ShowDialog(window, result, fyneupdate.Options{})
 `result` is an `updates.Result` produced by the core library — see the
 [root README](https://github.com/skobkin/go4updates#readme) for checking
 releases and watching multiple targets, and the package documentation for the
-full option sets of both packages.
+full option sets of both packages. With zero options the dialog only shows
+release information.
+
+## Self-update
+
+Self-update is opt-in. Give the dialog an updater and it offers to apply the
+release:
+
+```go
+import (
+    "github.com/skobkin/go4updates/selfupdate"
+    fyneupdate "github.com/skobkin/go4updates/ui/fyne/update"
+    "github.com/skobkin/go4updates/ui/fyne/update/selfupdater"
+)
+
+updater, err := selfupdate.New(selfupdate.WithAppName("example-app"))
+if err != nil {
+    return err
+}
+
+fyneupdate.ShowDialog(window, result, fyneupdate.Options{
+    SelfUpdate: fyneupdate.SelfUpdate{
+        Updater: selfupdater.New(updater),
+        // Optional. Save state, start the new version, and quit.
+        Restart: restart,
+    },
+})
+```
+
+The dialog then shows the download (size, speed, elapsed and remaining time
+when known), verification, extraction, and installation. Download,
+verification, and extraction can be canceled, also by closing the dialog.
+Once installation starts, Close is disabled and `Hide` does nothing. Failures
+are shown with their details and offer Retry where another attempt makes
+sense. `NewDialog` and the dialog it returns must be used on the UI goroutine.
+
+An update is offered only when all of these allow it:
+
+1. **The build.** Put the wiring above in a file with `//go:build
+   !no_selfupdate`, and a stub in one with `//go:build no_selfupdate`. The
+   `update` package does not import `selfupdate`, so a build with
+   `-tags no_selfupdate` contains no self-update code.
+2. **The application.** `SelfUpdate{Disabled: true, DisabledReason: "Updates
+   are managed by your package manager."}` shows a disabled action with the
+   reason. Without an updater and without `Disabled` there is no action.
+3. **The installation.** When the dialog opens, the updater selects the asset
+   and runs `CheckInstallability`; a blocker disables the action and is
+   explained. The library never attempts privilege escalation.
+
+Two things remain the application's job:
+
+- The dialog never removes the previous executable. Call
+  `updater.Cleanup` after the next healthy start.
+- The dialog does not intercept closing the parent window. Use
+  `window.SetCloseIntercept` if the application must not exit while an
+  installation runs.
+
+[`examples/fyne-selfupdate`](examples/fyne-selfupdate/) is a complete
+application with both build variants. Resolve `os.Executable` at startup,
+before any update, if your restart handler needs it.
+
+A custom `update.Updater` can replace the adapter; return `*update.Error` to
+control the summary shown and whether Retry is offered, and report
+`update.StageInstalling` before replacing anything.
 
 ## License
 
