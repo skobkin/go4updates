@@ -493,7 +493,9 @@ To label the verification stage truthfully, ask the updater what it checks:
 `updater.VerificationDescription()` returns `"SHA-256 checksum"` for the
 built-in verifier. A custom `Verifier` names its own check by implementing
 `selfupdate.VerificationDescriber`; otherwise, and when verification is
-skipped, the description is empty and a UI should use generic wording.
+skipped, the description is empty and a UI should use generic wording. The
+description is read once by `selfupdate.New` and stays the same for the life
+of the `Updater`.
 
 ### Installation preflight
 

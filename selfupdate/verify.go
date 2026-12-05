@@ -31,6 +31,7 @@ type Verifier interface {
 
 // VerificationDescriber is optionally implemented by a [Verifier] that can
 // name what it checks, so that user interfaces can report it truthfully.
+// [New] asks once; the answer must not depend on a particular update.
 type VerificationDescriber interface {
 	// VerificationDescription returns a short noun phrase naming the check,
 	// such as "SHA-256 checksum", suitable for "Verifying <phrase>".

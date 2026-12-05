@@ -438,3 +438,57 @@ func TestUpdaterVerificationDescription(t *testing.T) {
 		})
 	}
 }
+
+// statefulVerifier learns about its keys while verifying, and says so in its
+// description: reading that description during a Verify would be a data race.
+type statefulVerifier struct {
+	described   int
+	description string
+}
+
+func (v *statefulVerifier) Verify(context.Context, updates.Release, updates.Asset, io.Reader) error {
+	v.description = "signature by a freshly loaded key"
+
+	return nil
+}
+
+func (v *statefulVerifier) VerificationDescription() string {
+	v.described++
+
+	return v.description
+}
+
+// An Updater is safe for concurrent use, so it must not call into its
+// verifier outside New and the serialized pipeline: the description is read
+// once and kept.
+func TestUpdaterVerificationDescriptionIsFixedAtConstruction(t *testing.T) {
+	verifier := &statefulVerifier{description: "minisign signature"}
+
+	updater, err := New(
+		WithTargetPath(filepath.Join(t.TempDir(), "example-app")),
+		WithVerifier(verifier),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	done := make(chan struct{})
+
+	go func() {
+		defer close(done)
+
+		_ = verifier.Verify(context.Background(), updates.Release{}, updates.Asset{}, nil)
+	}()
+
+	got := updater.VerificationDescription()
+
+	<-done
+
+	if again := updater.VerificationDescription(); got != "minisign signature" || again != got {
+		t.Fatalf("descriptions = %q then %q, want %q both times", got, again, "minisign signature")
+	}
+
+	if verifier.described != 1 {
+		t.Fatalf("the verifier was asked %d times, want once", verifier.described)
+	}
+}

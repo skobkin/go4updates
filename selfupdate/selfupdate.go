@@ -59,6 +59,10 @@ type Updater struct {
 
 	maxExtracted int64
 
+	// verification is the verifier's own description, read once in New: the
+	// verifier is not required to be safe for use outside the pipeline.
+	verification string
+
 	// progressInterval and nowFunc are seams for the progress reporting of
 	// ApplyWithProgress: the minimum time between intermediate byte events
 	// and the clock used to enforce it. Tests inject both for deterministic
@@ -149,6 +153,12 @@ func New(opts ...Option) (*Updater, error) {
 		maxExtracted = DefaultMaxExtractedBytes
 	}
 
+	var verification string
+
+	if describer, ok := verifier.(VerificationDescriber); ok {
+		verification = describer.VerificationDescription()
+	}
+
 	return &Updater{
 		downloader:       downloader,
 		verifier:         verifier,
@@ -157,6 +167,7 @@ func New(opts ...Option) (*Updater, error) {
 		appName:          appName,
 		force:            o.force,
 		maxExtracted:     maxExtracted,
+		verification:     verification,
 		progressInterval: defaultProgressInterval,
 		nowFunc:          time.Now,
 		lifecycle:        make(chan struct{}, 1),
@@ -174,12 +185,12 @@ func (u *Updater) SelectAsset(release updates.Release) (updates.Asset, error) {
 // empty when the verifier does not implement [VerificationDescriber] and when
 // verification is disabled with [WithInsecureSkipVerify]; callers should then
 // use a generic wording and never assume which check runs.
+//
+// The description is read from the verifier once, by [New], and does not
+// change for the lifetime of the Updater. It is safe to call at any time,
+// also while an update runs.
 func (u *Updater) VerificationDescription() string {
-	if describer, ok := u.verifier.(VerificationDescriber); ok {
-		return describer.VerificationDescription()
-	}
-
-	return ""
+	return u.verification
 }
 
 // acquireLifecycle takes the Updater-wide lifecycle lock, returning a
