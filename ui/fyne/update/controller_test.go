@@ -701,6 +701,102 @@ func TestStaleClickAfterFailureDoesNotRetry(t *testing.T) {
 	}
 }
 
+// With the installing redraw still pending, Cancel and Close look usable.
+// Neither may cancel the installation.
+func TestCancelAndCloseWithAPendingInstallingRedraw(t *testing.T) {
+	fake := &fakeUpdater{}
+	h := newHarness(t, available(), SelfUpdate{Updater: fake})
+
+	fake.apply = func(ctx context.Context, report func(Progress)) error {
+		report(Progress{Stage: StageDownloading})
+
+		h.delayed = true
+		report(Progress{Stage: StageInstalling})
+
+		if h.last.actionLabel != cancelLabel || !h.last.actionEnabled || !h.last.closeEnabled {
+			t.Fatalf("setup: %+v", h.last)
+		}
+
+		h.advance(time.Second)
+		h.click()
+
+		if h.c.closeRequested() {
+			t.Fatal("Close was accepted while installing")
+		}
+
+		if ctx.Err() != nil {
+			t.Fatal("the installation was canceled")
+		}
+
+		h.flush()
+
+		if h.last.actionLabel != installingLabel || h.last.actionEnabled || h.last.closeEnabled {
+			t.Fatalf("after the redraw: %+v", h.last)
+		}
+
+		return nil
+	}
+
+	h.start()
+
+	if !h.last.isSuccess {
+		t.Fatalf("after installing: %+v", h.last)
+	}
+}
+
+// A run that reached installation must not leave its retry uncancelable, and
+// its own Cancel button must not act on the retry.
+func TestCancelAfterRetryingAFailedInstallation(t *testing.T) {
+	var firstCancel actionID
+
+	fake := &fakeUpdater{}
+	h := newHarness(t, available(), SelfUpdate{Updater: fake})
+
+	fake.apply = func(_ context.Context, report func(Progress)) error {
+		report(Progress{Stage: StageDownloading})
+		firstCancel = h.last.actionID
+
+		h.delayed = true
+		report(Progress{Stage: StageInstalling})
+
+		return &Error{Summary: "not installed", Retryable: true, Err: errors.New("rename failed")}
+	}
+	h.start()
+	h.flush()
+
+	if h.last.actionLabel != retryLabel || !h.last.actionEnabled {
+		t.Fatalf("after the failure: %+v", h.last)
+	}
+
+	fake.apply = func(ctx context.Context, report func(Progress)) error {
+		h.delayed = true
+		report(Progress{Stage: StageDownloading})
+
+		h.advance(time.Second)
+		h.c.activate(firstCancel)
+
+		if ctx.Err() != nil {
+			t.Fatal("the Cancel button of the failed attempt canceled the retry")
+		}
+
+		h.click()
+
+		if ctx.Err() == nil {
+			t.Fatal("Cancel did not cancel the retry")
+		}
+
+		return ctx.Err()
+	}
+	h.click()
+	h.run()
+	h.flush()
+
+	v := h.last
+	if fake.applies != 2 || v.message != textCanceled || v.actionLabel != retryLabel || !v.actionEnabled {
+		t.Fatalf("applies = %d, after canceling the retry: %+v", fake.applies, v)
+	}
+}
+
 // outcomes records what OnApplied was told.
 type outcomes struct {
 	applied []Applied
