@@ -54,6 +54,8 @@ type harness struct {
 	c *controller
 
 	jobs    []func()
+	queued  []func() // held UI dispatches, while delayed is set
+	delayed bool
 	now     time.Time
 	tick    func()
 	renders int
@@ -65,9 +67,17 @@ func newHarness(t *testing.T, result updates.Result, config SelfUpdate) *harness
 
 	h := &harness{t: t, now: time.Unix(1000, 0)}
 	h.c = newController(result, config, controllerDeps{
-		spawn:    func(job func()) { h.jobs = append(h.jobs, job) },
-		dispatch: func(f func()) { f() },
-		now:      func() time.Time { return h.now },
+		spawn: func(job func()) { h.jobs = append(h.jobs, job) },
+		dispatch: func(f func()) {
+			if h.delayed {
+				h.queued = append(h.queued, f)
+
+				return
+			}
+
+			f()
+		},
+		now: func() time.Time { return h.now },
 		ticker: func(tick func()) func() {
 			h.tick = tick
 
@@ -96,6 +106,20 @@ func (h *harness) run() {
 
 func (h *harness) advance(d time.Duration) { h.now = h.now.Add(d) }
 
+// click presses the action button as it is currently shown.
+func (h *harness) click() { h.c.activate(h.last.actionID) }
+
+// flush runs the UI dispatches held back so far.
+func (h *harness) flush() {
+	h.delayed = false
+
+	for len(h.queued) > 0 {
+		f := h.queued[0]
+		h.queued = h.queued[1:]
+		f()
+	}
+}
+
 // ready shows the dialog and completes the preflight.
 func (h *harness) ready() {
 	h.t.Helper()
@@ -111,7 +135,7 @@ func (h *harness) ready() {
 func (h *harness) start() {
 	h.t.Helper()
 	h.ready()
-	h.c.activate()
+	h.click()
 	h.run()
 }
 
@@ -178,7 +202,7 @@ func TestGatesDisableTheAction(t *testing.T) {
 			h := newHarness(t, tt.result, tt.config)
 			h.c.show()
 			h.run()
-			h.c.activate()
+			h.click()
 			h.run()
 
 			v := h.last
@@ -361,14 +385,14 @@ func TestCancelReturnsToARetryableState(t *testing.T) {
 
 		// Review focus: the second click of a double click must not cancel.
 		h.advance(100 * time.Millisecond)
-		h.c.activate()
+		h.click()
 
 		if ctx.Err() != nil {
 			t.Fatal("a double click canceled the update")
 		}
 
 		h.advance(time.Second)
-		h.c.activate()
+		h.click()
 
 		if ctx.Err() == nil {
 			t.Fatal("Cancel did not cancel the context")
@@ -378,7 +402,7 @@ func TestCancelReturnsToARetryableState(t *testing.T) {
 			t.Fatalf("canceling: %+v", h.last)
 		}
 
-		h.c.activate() // a further click starts nothing
+		h.click() // a further click starts nothing
 
 		return fmt.Errorf("downloading: %w", ctx.Err())
 	}
@@ -396,7 +420,7 @@ func TestCancelReturnsToARetryableState(t *testing.T) {
 
 	fake.apply = nil
 
-	h.c.activate()
+	h.click()
 	h.run()
 
 	if fake.applies != 2 || !h.last.isSuccess {
@@ -412,7 +436,7 @@ func TestSuccessAfterCancelIsReportedAsSuccess(t *testing.T) {
 	fake.apply = func(_ context.Context, report func(Progress)) error {
 		report(Progress{Stage: StageDownloading})
 		h.advance(time.Second)
-		h.c.activate()
+		h.click()
 
 		return nil
 	}
@@ -472,7 +496,7 @@ func TestInstallingRefusesCancelAndClose(t *testing.T) {
 		}
 
 		h.advance(time.Second)
-		h.c.activate()
+		h.click()
 
 		if h.c.closeRequested() {
 			t.Fatal("close accepted while installing")
@@ -496,8 +520,8 @@ func TestDuplicateActivationStartsOneUpdate(t *testing.T) {
 	fake := &fakeUpdater{}
 	h := newHarness(t, available(), SelfUpdate{Updater: fake})
 	h.ready()
-	h.c.activate()
-	h.c.activate()
+	h.click()
+	h.click()
 	h.run()
 
 	if fake.applies != 1 {
@@ -532,7 +556,7 @@ func TestSuccessOffersRestartOnlyWithAHandler(t *testing.T) {
 			t.Fatalf("got %+v after %d restarts", h.last, restarts)
 		}
 
-		h.c.activate()
+		h.click()
 
 		if restarts != 1 || !h.last.isError || h.last.detail != "unsaved work" || h.last.actionLabel != "Restart" {
 			t.Fatalf("failed restart: %+v", h.last)
@@ -540,7 +564,7 @@ func TestSuccessOffersRestartOnlyWithAHandler(t *testing.T) {
 
 		failure = nil
 
-		h.c.activate()
+		h.click()
 
 		if restarts != 2 || h.last.isError || h.last.message != success {
 			t.Fatalf("second restart: %+v", h.last)
@@ -578,7 +602,7 @@ func TestApplyFailures(t *testing.T) {
 				t.Fatalf("got %+v", v)
 			}
 
-			h.c.activate()
+			h.click()
 			h.run()
 
 			want := 1
@@ -610,6 +634,66 @@ func TestEventsAfterApplyReturnedAreDropped(t *testing.T) {
 
 	if h.renders != renders || !h.last.isSuccess {
 		t.Fatalf("a stale event changed the dialog: %+v", h.last)
+	}
+}
+
+// With asynchronous dispatch an update can finish while the button still says
+// Cancel. Clicking it then must not do what the next label would do.
+func TestStaleClickAfterSuccessDoesNotRestart(t *testing.T) {
+	restarts := 0
+	h := newHarness(t, available(), SelfUpdate{Updater: &fakeUpdater{}, Restart: func() error {
+		restarts++
+
+		return nil
+	}})
+	h.ready()
+	h.click()
+
+	h.delayed = true
+	h.run()
+
+	if h.last.actionLabel != "Cancel" {
+		t.Fatalf("setup: the button shows %q", h.last.actionLabel)
+	}
+
+	h.advance(time.Second)
+	h.click()
+
+	if restarts != 0 {
+		t.Fatal("clicking Cancel restarted the application")
+	}
+
+	h.flush()
+	h.click()
+
+	if restarts != 1 {
+		t.Fatalf("restarts = %d after clicking Restart", restarts)
+	}
+}
+
+func TestStaleClickAfterFailureDoesNotRetry(t *testing.T) {
+	fake := &fakeUpdater{apply: func(context.Context, func(Progress)) error { return errors.New("boom") }}
+	h := newHarness(t, available(), SelfUpdate{Updater: fake})
+	h.ready()
+	h.click()
+
+	h.delayed = true
+	h.run()
+
+	h.advance(time.Second)
+	h.click()
+	h.run()
+
+	if fake.applies != 1 {
+		t.Fatalf("clicking Cancel started another attempt: applies = %d", fake.applies)
+	}
+
+	h.flush()
+	h.click()
+	h.run()
+
+	if fake.applies != 2 {
+		t.Fatalf("applies = %d after clicking Retry", fake.applies)
 	}
 }
 
@@ -671,7 +755,7 @@ func TestProgressDeliveryAcrossGoroutines(t *testing.T) {
 		(<-ui)()
 	}
 
-	c.activate()
+	c.activate(last.actionID)
 
 	go func() {
 		wg.Wait()

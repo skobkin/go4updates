@@ -29,6 +29,9 @@ type selfUpdatePanel struct {
 
 	action  *widget.Button
 	dismiss *widget.Button
+
+	// shown is the meaning of action as last drawn.
+	shown actionID
 }
 
 // newSelfUpdatePanel builds the widgets; apply fills them in.
@@ -88,6 +91,7 @@ func (p *selfUpdatePanel) apply(v view) {
 	setVisible(p.busy, v.showProgress && !v.determinate)
 	p.bar.SetValue(v.fraction)
 
+	p.shown = v.actionID
 	p.action.SetText(v.actionLabel)
 	setEnabled(p.action, v.actionEnabled)
 	setVisible(p.action, v.actionVisible)

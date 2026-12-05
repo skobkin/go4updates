@@ -162,22 +162,29 @@ func describe(err error, fallback string) (summary, detail string, retryable boo
 	return typed.Summary, detail, typed.Retryable
 }
 
-// activate handles a click on the action button, whose meaning depends on the
-// phase: start, cancel, retry, or restart.
-func (c *controller) activate() {
+// activate handles a click on the action button. shown is the action the
+// clicked button displayed; a click on one that no longer matches the state is
+// dropped, and the pending redraw shows what the button does now.
+func (c *controller) activate(shown actionID) {
 	c.mu.Lock()
 
-	switch {
-	case c.phase == phaseReady, c.phase == phaseFailed && c.retryable:
+	if shown.kind == actionNone || shown != c.viewLocked().actionID {
+		c.mu.Unlock()
+
+		return
+	}
+
+	switch shown.kind {
+	case actionStart:
 		c.mu.Unlock()
 		c.start()
 
 		return
-	case c.phase == phaseRunning:
+	case actionCancel:
 		if c.deps.now().Sub(c.run.startedAt) >= cancelGuard {
 			c.cancelRunLocked()
 		}
-	case c.phase == phaseSucceeded && c.config.Restart != nil && !c.restarting:
+	case actionRestart:
 		c.restarting = true
 		c.mu.Unlock()
 
@@ -361,7 +368,7 @@ func (c *controller) viewLocked() view {
 	case phaseChecking:
 		v.actionLabel = checkingLabel
 	case phaseReady:
-		v.actionEnabled = true
+		v.actionEnabled, v.actionID = true, c.actionIDLocked(actionStart)
 		v.message = textReady + c.asset
 	case phaseRunning:
 		c.runningViewLocked(&v)
@@ -370,11 +377,16 @@ func (c *controller) viewLocked() view {
 
 		if c.retryable {
 			v.actionLabel, v.actionEnabled = retryLabel, true
+			v.actionID = c.actionIDLocked(actionStart)
 		}
 	case phaseSucceeded:
 		v.message, v.isSuccess = textInstalled, true
 		v.actionVisible = c.config.Restart != nil
 		v.actionLabel, v.actionEnabled = restartLabel, !c.restarting
+
+		if v.actionVisible && v.actionEnabled {
+			v.actionID = c.actionIDLocked(actionRestart)
+		}
 
 		if c.restartErr != nil {
 			v.message, v.detail = textRestartFailed, c.restartErr.Error()
@@ -399,7 +411,13 @@ func (c *controller) runningViewLocked(v *view) {
 		v.actionLabel = cancelingLabel
 	default:
 		v.actionLabel, v.actionEnabled = cancelLabel, true
+		v.actionID = c.actionIDLocked(actionCancel)
 	}
+}
+
+// actionIDLocked ties kind to the current preflight or run. The caller holds c.mu.
+func (c *controller) actionIDLocked(kind actionKind) actionID {
+	return actionID{kind: kind, generation: c.generation}
 }
 
 // newTicker returns a ticker dependency firing every interval.

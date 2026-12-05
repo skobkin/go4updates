@@ -19,6 +19,8 @@ type dialogHarness struct {
 	d      *selfUpdateDialog
 	window fyne.Window
 	jobs   []func()
+	queued []func() // held UI dispatches, while held is set
+	held   bool
 	now    time.Time
 	closed int
 }
@@ -30,10 +32,18 @@ func newDialogHarness(t *testing.T, config SelfUpdate) *dialogHarness {
 	h := &dialogHarness{window: test.NewWindow(nil), now: time.Unix(1000, 0)}
 	h.window.Resize(fyne.NewSize(800, 600))
 	h.d = newSelfUpdateDialog(h.window, available(), Options{SelfUpdate: config}, controllerDeps{
-		spawn:    func(job func()) { h.jobs = append(h.jobs, job) },
-		dispatch: func(f func()) { f() },
-		now:      func() time.Time { return h.now },
-		ticker:   func(func()) func() { return func() {} },
+		spawn: func(job func()) { h.jobs = append(h.jobs, job) },
+		dispatch: func(f func()) {
+			if h.held {
+				h.queued = append(h.queued, f)
+
+				return
+			}
+
+			f()
+		},
+		now:    func() time.Time { return h.now },
+		ticker: func(func()) func() { return func() {} },
 	})
 	h.d.SetOnClosed(func() { h.closed++ })
 
@@ -229,4 +239,31 @@ func TestHidingStopsTheInfiniteBar(t *testing.T) {
 
 	test.Tap(h.d.panel.action)
 	h.run()
+}
+
+// The button must act on what it shows, not on the state it has not drawn yet.
+func TestTappingAStaleCancelDoesNotRestart(t *testing.T) {
+	restarts := 0
+	h := newDialogHarness(t, SelfUpdate{Updater: &fakeUpdater{}, Restart: func() error {
+		restarts++
+
+		return nil
+	}})
+	h.d.Show()
+	h.run()
+	test.Tap(h.d.panel.action)
+
+	h.held = true
+	h.run()
+	h.now = h.now.Add(time.Second)
+
+	if h.d.panel.action.Text != "Cancel" {
+		t.Fatalf("setup: the button shows %q", h.d.panel.action.Text)
+	}
+
+	test.Tap(h.d.panel.action)
+
+	if restarts != 0 {
+		t.Fatal("tapping Cancel restarted the application")
+	}
 }

@@ -47,7 +47,7 @@ func newSelfUpdateDialog(parent fyne.Window, result updates.Result, opts Options
 	}
 
 	panel.dismiss.OnTapped = d.Hide
-	panel.action.OnTapped = d.controller.activate
+	panel.action.OnTapped = func() { d.controller.activate(panel.shown) }
 	d.SetButtons([]fyne.CanvasObject{panel.dismiss, content.open, panel.action})
 	d.controller.refresh()
 

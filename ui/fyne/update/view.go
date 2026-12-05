@@ -35,11 +35,30 @@ const (
 // time is estimated.
 const minETAElapsed = time.Second
 
+// actionKind is what a click on the action button does.
+type actionKind uint8
+
+const (
+	actionNone  actionKind = iota // the button does nothing
+	actionStart                   // Update, or Retry
+	actionCancel
+	actionRestart
+)
+
+// actionID is the meaning of the action button as one view shows it: what a click
+// does, and the preflight or run it belongs to. A click carries it, so that a
+// button which has not been redrawn yet cannot do what its next label would.
+type actionID struct {
+	kind       actionKind
+	generation uint64
+}
+
 // view is everything the self-update part of the dialog shows.
 type view struct {
 	actionVisible bool
 	actionEnabled bool
 	actionLabel   string
+	actionID      actionID
 	closeEnabled  bool
 
 	message   string
