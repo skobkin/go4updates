@@ -120,6 +120,13 @@ application with both build variants. It enables checking only after its
 startup cleanup and allows one dialog and one attempt at a time. Resolve
 `os.Executable` at startup, before any update, if your restart handler needs it.
 
+That example starts the new version and then quits, which does not work if the
+application allows only one running instance: the new process finds the old one
+still holding the lock.
+[`examples/fyne-selfupdate-singleinstance`](examples/fyne-selfupdate-singleinstance/)
+shows the order such an application needs: the restart handler records the
+request and quits, and the new version is started after the lock is released.
+
 A custom `update.Updater` can replace the adapter; return `*update.Error` to
 control the summary shown and whether Retry is offered, and report
 `update.StageInstalling` before replacing anything. Its `Apply` returns an
