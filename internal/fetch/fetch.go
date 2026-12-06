@@ -73,7 +73,9 @@ func DoJSON(ctx context.Context, client *http.Client, req *http.Request, dst any
 		client = DefaultClient()
 	}
 
-	resp, err := client.Do(req)
+	// The request URL is chosen by the caller by design; this is a client
+	// library, not a server forwarding untrusted input.
+	resp, err := client.Do(req) //nolint:gosec // G704: caller-supplied request by design
 	if err != nil {
 		// The URL may carry signed query tokens the http.Client renders
 		// verbatim into url.Error messages; they never reach the caller.

@@ -25,7 +25,7 @@ func TestRunChecksTargetImmediately(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		done := startWatcher(t, w, ctx)
 
-		waitFor(t, 2*time.Second, func() bool { return source.callsSoFar() >= 1 })
+		waitFor(t, func() bool { return source.callsSoFar() >= 1 })
 
 		state, ok := w.State("application")
 		if !ok {
@@ -48,7 +48,7 @@ func TestRunChecksTargetImmediately(t *testing.T) {
 			t.Error("LastAttemptAt is zero, want a timestamp")
 		}
 
-		stopWatcher(t, ctx, cancel, done)
+		stopWatcher(t, cancel, done)
 	})
 }
 
@@ -65,9 +65,9 @@ func TestRunReturnsNilOnCancellation(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		done := startWatcher(t, w, ctx)
 
-		waitFor(t, 2*time.Second, func() bool { return source.callsSoFar() >= 1 })
+		waitFor(t, func() bool { return source.callsSoFar() >= 1 })
 
-		stopWatcher(t, ctx, cancel, done)
+		stopWatcher(t, cancel, done)
 	})
 }
 
@@ -84,7 +84,7 @@ func TestRunWithCanceledContextReturnsNil(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		cancel()
 
-		stopWatcher(t, ctx, cancel, startWatcher(t, w, ctx))
+		stopWatcher(t, cancel, startWatcher(t, w, ctx))
 
 		if states := w.States(); len(states) != 0 {
 			t.Errorf("States = %d entries, want none: a canceled context must not trigger a check", len(states))
@@ -98,7 +98,7 @@ func TestRunWithoutTargetsBlocksUntilCancellation(t *testing.T) {
 
 		ctx, cancel := context.WithCancel(context.Background())
 
-		stopWatcher(t, ctx, cancel, startWatcher(t, w, ctx))
+		stopWatcher(t, cancel, startWatcher(t, w, ctx))
 	})
 }
 
@@ -120,11 +120,11 @@ func TestPerTargetIntervalsAreIndependent(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		done := startWatcher(t, w, ctx)
 
-		waitFor(t, 2*time.Second, func() bool { return fast.callsSoFar() == 1 && slow.callsSoFar() == 1 })
+		waitFor(t, func() bool { return fast.callsSoFar() == 1 && slow.callsSoFar() == 1 })
 
 		// Half an hour in, only the fast target is due.
 		time.Sleep(30 * time.Minute)
-		waitFor(t, 2*time.Second, func() bool { return fast.callsSoFar() == 2 })
+		waitFor(t, func() bool { return fast.callsSoFar() == 2 })
 
 		if slow.callsSoFar() != 1 {
 			t.Errorf("slow target was checked %d times, want 1: the fast interval must not leak", slow.callsSoFar())
@@ -133,13 +133,13 @@ func TestPerTargetIntervalsAreIndependent(t *testing.T) {
 		// One hour in, the slow target is due as well, while the fast target
 		// kept its own cadence in between.
 		time.Sleep(time.Hour)
-		waitFor(t, 2*time.Second, func() bool { return slow.callsSoFar() == 2 })
+		waitFor(t, func() bool { return slow.callsSoFar() == 2 })
 
 		if fast.callsSoFar() < 3 {
 			t.Errorf("fast target was checked %d times, want at least 3: the slow interval must not slow it down", fast.callsSoFar())
 		}
 
-		stopWatcher(t, ctx, cancel, done)
+		stopWatcher(t, cancel, done)
 	})
 }
 
@@ -171,14 +171,14 @@ func TestWatcherWaitsIntervalAfterSlowAttempt(t *testing.T) {
 	done := startWatcher(t, w, ctx)
 
 	// The immediate check blocks in the source.
-	waitFor(t, 2*time.Second, func() bool { return source.callsSoFar() == 1 })
+	waitFor(t, func() bool { return source.callsSoFar() == 1 })
 
 	// The interval elapses while the attempt is still running.
 	time.Sleep(350 * time.Millisecond)
 
 	source.release()
 
-	waitFor(t, 2*time.Second, func() bool { return collector.count() >= 1 })
+	waitFor(t, func() bool { return collector.count() >= 1 })
 
 	if calls := source.callsSoFar(); calls != 1 {
 		t.Fatalf("slow source was approached %d times right after its attempt, want 1", calls)
@@ -191,9 +191,9 @@ func TestWatcherWaitsIntervalAfterSlowAttempt(t *testing.T) {
 		t.Fatalf("slow source was approached %d times before a full interval, want 1", calls)
 	}
 
-	waitFor(t, 2*time.Second, func() bool { return source.callsSoFar() == 2 })
+	waitFor(t, func() bool { return source.callsSoFar() == 2 })
 
-	stopWatcher(t, ctx, cancel, done)
+	stopWatcher(t, cancel, done)
 }
 
 func TestWatcherRearmsSchedulerAfterEveryAttempt(t *testing.T) {
@@ -215,7 +215,7 @@ func TestWatcherRearmsSchedulerAfterEveryAttempt(t *testing.T) {
 
 		// The immediate check re-arms the scheduler when it completes, before
 		// any interval has elapsed.
-		waitFor(t, 2*time.Second, func() bool { return source.callsSoFar() == 1 })
+		waitFor(t, func() bool { return source.callsSoFar() == 1 })
 
 		time.Sleep(59 * time.Minute)
 
@@ -225,10 +225,10 @@ func TestWatcherRearmsSchedulerAfterEveryAttempt(t *testing.T) {
 
 		for want := 2; want <= 3; want++ {
 			time.Sleep(time.Hour)
-			waitFor(t, 2*time.Second, func() bool { return source.callsSoFar() == want })
+			waitFor(t, func() bool { return source.callsSoFar() == want })
 		}
 
-		stopWatcher(t, ctx, cancel, done)
+		stopWatcher(t, cancel, done)
 	})
 }
 
@@ -245,13 +245,13 @@ func TestFailedAttemptPreservesPreviousResult(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		done := startWatcher(t, w, ctx)
 
-		waitFor(t, 2*time.Second, func() bool { return source.callsSoFar() == 1 })
+		waitFor(t, func() bool { return source.callsSoFar() == 1 })
 
 		fetchErr := errors.New("provider unavailable")
 		source.fail(fetchErr)
 
 		time.Sleep(10 * time.Millisecond)
-		waitFor(t, 2*time.Second, func() bool { return source.callsSoFar() == 2 })
+		waitFor(t, func() bool { return source.callsSoFar() == 2 })
 
 		state, ok := w.State("application")
 		if !ok {
@@ -274,7 +274,7 @@ func TestFailedAttemptPreservesPreviousResult(t *testing.T) {
 			t.Errorf("LastAttemptAt %v is older than the preserved CheckedAt %v", state.LastAttemptAt, state.Result.CheckedAt)
 		}
 
-		stopWatcher(t, ctx, cancel, done)
+		stopWatcher(t, cancel, done)
 	})
 }
 
@@ -311,13 +311,13 @@ func TestAddAfterStartIsRejected(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		done := startWatcher(t, w, ctx)
 
-		waitFor(t, 2*time.Second, func() bool { return source.callsSoFar() >= 1 })
+		waitFor(t, func() bool { return source.callsSoFar() >= 1 })
 
 		if err := w.Add("other", updates.Target{CurrentVersion: "2.0.0", Source: source}); !errors.Is(err, ErrWatcherStarted) {
 			t.Errorf("Add error = %v, want ErrWatcherStarted", err)
 		}
 
-		stopWatcher(t, ctx, cancel, done)
+		stopWatcher(t, cancel, done)
 
 		if err := w.Add("other", updates.Target{CurrentVersion: "2.0.0", Source: source}); !errors.Is(err, ErrWatcherStarted) {
 			t.Errorf("Add after finish error = %v, want ErrWatcherStarted", err)
@@ -338,7 +338,7 @@ func TestSecondRunIsRejected(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		done := startWatcher(t, w, ctx)
 
-		waitFor(t, 2*time.Second, func() bool { return source.callsSoFar() >= 1 })
+		waitFor(t, func() bool { return source.callsSoFar() >= 1 })
 
 		// A concurrent second Run must fail immediately instead of starting a
 		// second set of workers.
@@ -346,7 +346,7 @@ func TestSecondRunIsRejected(t *testing.T) {
 			t.Errorf("concurrent Run error = %v, want ErrWatcherStarted", err)
 		}
 
-		stopWatcher(t, ctx, cancel, done)
+		stopWatcher(t, cancel, done)
 
 		if err := w.Run(ctx); !errors.Is(err, ErrWatcherStarted) {
 			t.Errorf("Run after finish error = %v, want ErrWatcherStarted", err)
@@ -407,7 +407,7 @@ func TestRunDoesNotLeakGoroutines(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		done := startWatcher(t, w, ctx)
 
-		waitFor(t, 2*time.Second, func() bool { return source.callsSoFar() >= 5 })
+		waitFor(t, func() bool { return source.callsSoFar() >= 5 })
 
 		consumerFinished := make(chan struct{})
 
@@ -418,7 +418,7 @@ func TestRunDoesNotLeakGoroutines(t *testing.T) {
 			}
 		}()
 
-		stopWatcher(t, ctx, cancel, done)
+		stopWatcher(t, cancel, done)
 		unsubscribe()
 
 		select {
@@ -456,7 +456,7 @@ func TestShutdownClosesEveryEventStreamExactlyOnce(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			done := startWatcher(t, w, ctx)
 
-			waitFor(t, 2*time.Second, func() bool { return source.callsSoFar() >= 1 })
+			waitFor(t, func() bool { return source.callsSoFar() >= 1 })
 
 			cancel()
 

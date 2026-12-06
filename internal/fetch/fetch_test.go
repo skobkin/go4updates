@@ -115,7 +115,8 @@ func TestDoJSONRedactsURLCredentials(t *testing.T) {
 
 	err = DoJSON(t.Context(), srv.Client(), req, &dst)
 
-	statusErr, ok := err.(*StatusError)
+	var statusErr *StatusError
+	ok := errors.As(err, &statusErr)
 	if !ok {
 		t.Fatalf("error = %v, want *StatusError", err)
 	}
@@ -150,7 +151,8 @@ func TestDoJSONRedactsQueryTokens(t *testing.T) {
 
 		err = DoJSON(t.Context(), srv.Client(), req, &dst)
 
-		statusErr, ok := err.(*StatusError)
+		var statusErr *StatusError
+		ok := errors.As(err, &statusErr)
 		if !ok {
 			t.Fatalf("error = %v, want *StatusError", err)
 		}

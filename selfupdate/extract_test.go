@@ -220,12 +220,12 @@ func buildRawFile(t *testing.T, dir, content string) (path, assetName string) {
 
 // extractForTest runs extractBinary with dstPath inside dir and returns the
 // extracted content.
-func extractForTest(t *testing.T, archivePath, assetName, appName, goos string, maxExtracted int64) (string, error) {
+func extractForTest(t *testing.T, archivePath, assetName, goos string) (string, error) {
 	t.Helper()
 
 	dstPath := filepath.Join(t.TempDir(), "staged")
 
-	err := extractBinary(t.Context(), archivePath, assetName, appName, goos, dstPath, maxExtracted, nil)
+	err := extractBinary(t.Context(), archivePath, assetName, "app", goos, dstPath, DefaultMaxExtractedBytes, nil)
 	if err != nil {
 		return "", err
 	}
@@ -248,7 +248,7 @@ func TestExtractBinaryFormats(t *testing.T) {
 			{name: "app", content: payload},
 		})
 
-		got, err := extractForTest(t, path, "app_1.0.0_linux_amd64.zip", "app", "linux", DefaultMaxExtractedBytes)
+		got, err := extractForTest(t, path, "app_1.0.0_linux_amd64.zip", "linux")
 		if err != nil {
 			t.Fatalf("extractBinary: %v", err)
 		}
@@ -266,7 +266,7 @@ func TestExtractBinaryFormats(t *testing.T) {
 			{name: "docs/readme.md", content: "words"},
 		})
 
-		got, err := extractForTest(t, path, "app_1.0.0_linux_amd64.zip", "app", "linux", DefaultMaxExtractedBytes)
+		got, err := extractForTest(t, path, "app_1.0.0_linux_amd64.zip", "linux")
 		if err != nil {
 			t.Fatalf("extractBinary: %v", err)
 		}
@@ -283,7 +283,7 @@ func TestExtractBinaryFormats(t *testing.T) {
 			{name: "readme.txt", content: "words"},
 		})
 
-		got, err := extractForTest(t, path, assetName, "app", "linux", DefaultMaxExtractedBytes)
+		got, err := extractForTest(t, path, assetName, "linux")
 		if err != nil {
 			t.Fatalf("extractBinary: %v", err)
 		}
@@ -297,7 +297,7 @@ func TestExtractBinaryFormats(t *testing.T) {
 		dir := t.TempDir()
 		path, _ := buildTar(t, dir, false, []tarEntry{{name: "app", content: payload}})
 
-		got, err := extractForTest(t, path, "app_1.0.0_linux_amd64.tgz", "app", "linux", DefaultMaxExtractedBytes)
+		got, err := extractForTest(t, path, "app_1.0.0_linux_amd64.tgz", "linux")
 		if err != nil {
 			t.Fatalf("extractBinary: %v", err)
 		}
@@ -314,7 +314,7 @@ func TestExtractBinaryFormats(t *testing.T) {
 			{name: "license", content: "MIT"},
 		})
 
-		got, err := extractForTest(t, path, assetName, "app", "linux", DefaultMaxExtractedBytes)
+		got, err := extractForTest(t, path, assetName, "linux")
 		if err != nil {
 			t.Fatalf("extractBinary: %v", err)
 		}
@@ -328,7 +328,7 @@ func TestExtractBinaryFormats(t *testing.T) {
 		dir := t.TempDir()
 		path, assetName := buildGzipFile(t, dir, payload)
 
-		got, err := extractForTest(t, path, assetName, "app", "linux", DefaultMaxExtractedBytes)
+		got, err := extractForTest(t, path, assetName, "linux")
 		if err != nil {
 			t.Fatalf("extractBinary: %v", err)
 		}
@@ -342,7 +342,7 @@ func TestExtractBinaryFormats(t *testing.T) {
 		dir := t.TempDir()
 		path, assetName := buildRawFile(t, dir, payload)
 
-		got, err := extractForTest(t, path, assetName, "app", "linux", DefaultMaxExtractedBytes)
+		got, err := extractForTest(t, path, assetName, "linux")
 		if err != nil {
 			t.Fatalf("extractBinary: %v", err)
 		}
@@ -356,7 +356,7 @@ func TestExtractBinaryFormats(t *testing.T) {
 		dir := t.TempDir()
 		path := buildZip(t, dir, []zipEntry{{name: "app.exe", content: payload}})
 
-		got, err := extractForTest(t, path, "app_1.0.0_windows_amd64.zip", "app", "windows", DefaultMaxExtractedBytes)
+		got, err := extractForTest(t, path, "app_1.0.0_windows_amd64.zip", "windows")
 		if err != nil {
 			t.Fatalf("extractBinary: %v", err)
 		}
@@ -367,7 +367,7 @@ func TestExtractBinaryFormats(t *testing.T) {
 	})
 
 	t.Run("unsupported format fails before opening", func(t *testing.T) {
-		_, err := extractForTest(t, "/nonexistent/archive", "app_1.0.0_linux_amd64.tar.xz", "app", "linux", DefaultMaxExtractedBytes)
+		_, err := extractForTest(t, "/nonexistent/archive", "app_1.0.0_linux_amd64.tar.xz", "linux")
 		if !errors.Is(err, ErrUnsupportedArchive) {
 			t.Fatalf("err = %v, want ErrUnsupportedArchive", err)
 		}
@@ -381,7 +381,7 @@ func TestExtractBinarySelection(t *testing.T) {
 		dir := t.TempDir()
 		path := buildZip(t, dir, []zipEntry{{name: "weird-inner-name", content: payload}})
 
-		_, err := extractForTest(t, path, "app_1.0.0_linux_amd64.zip", "app", "linux", DefaultMaxExtractedBytes)
+		_, err := extractForTest(t, path, "app_1.0.0_linux_amd64.zip", "linux")
 		if !errors.Is(err, ErrExecutableNotFound) {
 			t.Fatalf("err = %v, want ErrExecutableNotFound: an arbitrary regular file must never be installed as the executable", err)
 		}
@@ -391,7 +391,7 @@ func TestExtractBinarySelection(t *testing.T) {
 		dir := t.TempDir()
 		path := buildZip(t, dir, []zipEntry{{name: "README.txt", content: "readme"}})
 
-		_, err := extractForTest(t, path, "app_1.0.0_linux_amd64.zip", "app", "linux", DefaultMaxExtractedBytes)
+		_, err := extractForTest(t, path, "app_1.0.0_linux_amd64.zip", "linux")
 		if !errors.Is(err, ErrExecutableNotFound) {
 			t.Fatalf("err = %v, want ErrExecutableNotFound", err)
 		}
@@ -401,7 +401,7 @@ func TestExtractBinarySelection(t *testing.T) {
 		dir := t.TempDir()
 		path := buildZip(t, dir, []zipEntry{{name: "LICENSE", content: "MIT"}})
 
-		_, err := extractForTest(t, path, "app_1.0.0_linux_amd64.zip", "app", "linux", DefaultMaxExtractedBytes)
+		_, err := extractForTest(t, path, "app_1.0.0_linux_amd64.zip", "linux")
 		if !errors.Is(err, ErrExecutableNotFound) {
 			t.Fatalf("err = %v, want ErrExecutableNotFound", err)
 		}
@@ -414,7 +414,7 @@ func TestExtractBinarySelection(t *testing.T) {
 			{name: "two", content: "2"},
 		})
 
-		_, err := extractForTest(t, path, "app_1.0.0_linux_amd64.zip", "app", "linux", DefaultMaxExtractedBytes)
+		_, err := extractForTest(t, path, "app_1.0.0_linux_amd64.zip", "linux")
 		if !errors.Is(err, ErrExecutableNotFound) {
 			t.Fatalf("err = %v, want ErrExecutableNotFound", err)
 		}
@@ -427,7 +427,7 @@ func TestExtractBinarySelection(t *testing.T) {
 			{name: "bin/app", content: "other"},
 		})
 
-		_, err := extractForTest(t, path, "app_1.0.0_linux_amd64.zip", "app", "linux", DefaultMaxExtractedBytes)
+		_, err := extractForTest(t, path, "app_1.0.0_linux_amd64.zip", "linux")
 		if !errors.Is(err, ErrAmbiguousExecutable) {
 			t.Fatalf("err = %v, want ErrAmbiguousExecutable", err)
 		}
@@ -444,7 +444,7 @@ func TestExtractBinarySelection(t *testing.T) {
 			{name: "lib/app", content: "other"},
 		})
 
-		_, err := extractForTest(t, path, assetName, "app", "linux", DefaultMaxExtractedBytes)
+		_, err := extractForTest(t, path, assetName, "linux")
 		if !errors.Is(err, ErrAmbiguousExecutable) {
 			t.Fatalf("err = %v, want ErrAmbiguousExecutable", err)
 		}
@@ -457,7 +457,7 @@ func TestExtractBinarySelection(t *testing.T) {
 			{name: "app", content: payload},
 		})
 
-		got, err := extractForTest(t, path, assetName, "app", "linux", DefaultMaxExtractedBytes)
+		got, err := extractForTest(t, path, assetName, "linux")
 		if err != nil {
 			t.Fatalf("extractBinary: %v", err)
 		}
@@ -474,7 +474,7 @@ func TestExtractBinarySelection(t *testing.T) {
 			{name: "README.txt", content: "readme"},
 		})
 
-		_, err := extractForTest(t, path, assetName, "app", "linux", DefaultMaxExtractedBytes)
+		_, err := extractForTest(t, path, assetName, "linux")
 		if !errors.Is(err, ErrExecutableNotFound) {
 			t.Fatalf("err = %v, want ErrExecutableNotFound: an arbitrary regular file must never be installed as the executable", err)
 		}
@@ -487,7 +487,7 @@ func TestExtractBinarySelection(t *testing.T) {
 			{name: "other", content: "x"},
 		})
 
-		_, err := extractForTest(t, path, assetName, "app", "linux", DefaultMaxExtractedBytes)
+		_, err := extractForTest(t, path, assetName, "linux")
 		if !errors.Is(err, ErrExecutableNotFound) {
 			t.Fatalf("err = %v, want ErrExecutableNotFound", err)
 		}
@@ -500,7 +500,7 @@ func TestExtractBinarySelection(t *testing.T) {
 			{name: "other", content: "x"},
 		})
 
-		_, err := extractForTest(t, path, "app_1.0.0_linux_amd64.zip", "app", "linux", DefaultMaxExtractedBytes)
+		_, err := extractForTest(t, path, "app_1.0.0_linux_amd64.zip", "linux")
 		if !errors.Is(err, ErrExecutableNotFound) {
 			t.Fatalf("err = %v, want ErrExecutableNotFound", err)
 		}
@@ -802,7 +802,7 @@ func TestExtractTarEntryLimit(t *testing.T) {
 	t.Run("entry flood is rejected", func(t *testing.T) {
 		path, assetName := build(t, maxArchiveEntries+1)
 
-		_, err := extractForTest(t, path, assetName, "app", "linux", DefaultMaxExtractedBytes)
+		_, err := extractForTest(t, path, assetName, "linux")
 		if !errors.Is(err, ErrExtractedTooLarge) {
 			t.Fatalf("err = %v, want ErrExtractedTooLarge for a %d-entry tar", err, maxArchiveEntries+1)
 		}
@@ -811,7 +811,7 @@ func TestExtractTarEntryLimit(t *testing.T) {
 	t.Run("exactly the limit still extracts", func(t *testing.T) {
 		path, assetName := build(t, maxArchiveEntries)
 
-		got, err := extractForTest(t, path, assetName, "app", "linux", DefaultMaxExtractedBytes)
+		got, err := extractForTest(t, path, assetName, "linux")
 		if err != nil {
 			t.Fatalf("extractBinary: %v", err)
 		}
@@ -877,7 +877,7 @@ func TestExtractTarLegacyRegularTypeByte(t *testing.T) {
 		t.Fatalf("writing legacy tar: %v", err)
 	}
 
-	got, err := extractForTest(t, path, "app_1.0.0_linux_amd64.tar", "app", "linux", DefaultMaxExtractedBytes)
+	got, err := extractForTest(t, path, "app_1.0.0_linux_amd64.tar", "linux")
 	if err != nil {
 		t.Fatalf("extractBinary: %v", err)
 	}

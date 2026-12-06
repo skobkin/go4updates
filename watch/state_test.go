@@ -28,9 +28,9 @@ func checkedWatcher(t *testing.T, feed updates.Feed) *Watcher {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := startWatcher(t, w, ctx)
 
-	waitFor(t, 2*time.Second, func() bool { return source.callsSoFar() == 1 })
+	waitFor(t, func() bool { return source.callsSoFar() == 1 })
 
-	stopWatcher(t, ctx, cancel, done)
+	stopWatcher(t, cancel, done)
 
 	if source.callsSoFar() != 1 {
 		t.Fatalf("made %d checks, want 1", source.callsSoFar())
@@ -144,7 +144,7 @@ func TestStateReturnsDeepCopy(t *testing.T) {
 			state.Result.Latest.Assets = append(state.Result.Latest.Assets, updates.Asset{Name: "appended"})
 		}
 
-		assertIntact(t, mustState(t, w, "application"))
+		assertIntact(t, mustState(t, w))
 	})
 }
 
@@ -167,7 +167,7 @@ func TestStatesReturnDeepCopies(t *testing.T) {
 		// the watcher.
 		states["extra"] = State{}
 
-		assertIntact(t, mustState(t, w, "application"))
+		assertIntact(t, mustState(t, w))
 
 		if _, ok := w.State("extra"); ok {
 			t.Error("State reported the entry that was added to a returned map")
@@ -188,16 +188,16 @@ func TestStateSurvivesFailureAndStaysReadableAfterFinish(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		done := startWatcher(t, w, ctx)
 
-		waitFor(t, 2*time.Second, func() bool { return source.callsSoFar() == 1 })
+		waitFor(t, func() bool { return source.callsSoFar() == 1 })
 
 		source.fail(errors.New("provider unavailable"))
 
 		time.Sleep(10 * time.Millisecond)
-		waitFor(t, 2*time.Second, func() bool { return source.callsSoFar() == 2 })
+		waitFor(t, func() bool { return source.callsSoFar() == 2 })
 
-		stopWatcher(t, ctx, cancel, done)
+		stopWatcher(t, cancel, done)
 
-		state := mustState(t, w, "application")
+		state := mustState(t, w)
 
 		if state.Result == nil || state.Result.Latest == nil || state.Result.Latest.Version != "v1.1.0" {
 			t.Fatalf("Result = %+v, want the preserved v1.1.0 result", state.Result)
@@ -214,13 +214,13 @@ func TestStateSurvivesFailureAndStaysReadableAfterFinish(t *testing.T) {
 	})
 }
 
-// mustState returns the state of a target or fails the test.
-func mustState(t *testing.T, w *Watcher, id string) State {
+// mustState returns the state of the "application" target or fails the test.
+func mustState(t *testing.T, w *Watcher) State {
 	t.Helper()
 
-	state, ok := w.State(id)
+	state, ok := w.State("application")
 	if !ok {
-		t.Fatalf("State(%q) reported no state", id)
+		t.Fatal(`State("application") reported no state`)
 	}
 
 	return state

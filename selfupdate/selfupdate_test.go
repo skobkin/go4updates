@@ -112,8 +112,12 @@ func (f *updateFixture) release() updates.Release {
 func (f *updateFixture) result() updates.Result {
 	return updates.Result{
 		CurrentVersion: "1.0.0",
-		Latest:         func() *updates.Release { r := f.release(); return &r }(),
-		Status:         updates.StatusUpdateAvailable,
+		Latest: func() *updates.Release {
+			r := f.release()
+
+			return &r
+		}(),
+		Status: updates.StatusUpdateAvailable,
 	}
 }
 

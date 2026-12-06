@@ -115,6 +115,11 @@ func Example_updaterWithWatcher() {
 		log.Fatal(err)
 	}
 
+	updater, err := selfupdate.New(selfupdate.WithAppName("example-app"))
+	if err != nil {
+		log.Fatal(err)
+	}
+
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
@@ -124,11 +129,6 @@ func Example_updaterWithWatcher() {
 
 	events, stop := watcher.Subscribe()
 	defer stop()
-
-	updater, err := selfupdate.New(selfupdate.WithAppName("example-app"))
-	if err != nil {
-		log.Fatal(err)
-	}
 
 	for event := range events {
 		result := event.State.Result

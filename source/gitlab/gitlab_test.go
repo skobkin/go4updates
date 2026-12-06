@@ -205,11 +205,11 @@ func releaseDTOFor(tag string, age time.Duration) releaseDTO {
 	}
 }
 
-func newTestSource(rec *recordingServer, opts ...Option) *Source {
-	options := append([]Option{
+func newTestSource(rec *recordingServer) *Source {
+	options := []Option{
 		WithServerURL(rec.server.URL),
 		WithAPIURL(rec.server.URL),
-	}, opts...)
+	}
 
 	source, err := New("group/project", options...)
 	if err != nil {
@@ -418,22 +418,25 @@ func TestFetchClassifiesSemverPrereleaseTags(t *testing.T) {
 }
 
 func TestHasSemverPrerelease(t *testing.T) {
-	tests := map[string]bool{
-		"v2.0.0-rc.1":     true,
-		"2.0.0-beta.2":    true,
-		"v1.0.0-alpha":    true,
-		"v1.0.0":          false,
-		"1.2.3":           false,
-		"v1.2":            false,
-		"release":         false,
-		"release-1.2.3":   false,
-		"":                false,
-		"   v1.0.0-rc.1 ": true,
+	tests := []struct {
+		tag  string
+		want bool
+	}{
+		{"v2.0.0-rc.1", true},
+		{"2.0.0-beta.2", true},
+		{"v1.0.0-alpha", true},
+		{"v1.0.0", false},
+		{"1.2.3", false},
+		{"v1.2", false},
+		{"release", false},
+		{"release-1.2.3", false},
+		{"", false},
+		{"   v1.0.0-rc.1 ", true},
 	}
 
-	for tag, want := range tests {
-		if got := hasSemverPrerelease(tag); got != want {
-			t.Errorf("hasSemverPrerelease(%q) = %v, want %v", tag, got, want)
+	for _, tt := range tests {
+		if got := hasSemverPrerelease(tt.tag); got != tt.want {
+			t.Errorf("hasSemverPrerelease(%q) = %v, want %v", tt.tag, got, tt.want)
 		}
 	}
 }

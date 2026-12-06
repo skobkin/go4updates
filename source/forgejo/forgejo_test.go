@@ -214,10 +214,10 @@ func releaseDTOFor(tag string, age time.Duration) releaseDTO {
 	}
 }
 
-func newTestSource(rec *recordingServer, opts ...Option) *Source {
+func newTestSource(rec *recordingServer) *Source {
 	// Only the server URL is given: requests must reach the API path derived
 	// from it, while the feed URLs stay on the server.
-	source, err := New(rec.server.URL, "owner/repo", opts...)
+	source, err := New(rec.server.URL, "owner/repo")
 	if err != nil {
 		rec.t.Fatalf("New returned error: %v", err)
 	}

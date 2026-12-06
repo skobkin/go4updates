@@ -45,6 +45,17 @@ linters:
       - path: _test\.go
         linters:
           - errcheck
+      # Tests create fixtures with loose permissions and open paths they built
+      # themselves; these gosec rules only add noise there.
+      - path: _test\.go
+        linters:
+          - gosec
+      # selfupdate reads archives and writes binaries at paths its caller
+      # chooses; opening them is the package's purpose.
+      - path: ^selfupdate/
+        linters:
+          - gosec
+        text: "G304:"
 
 formatters:
   enable:

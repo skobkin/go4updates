@@ -11,6 +11,9 @@ import (
 	updates "github.com/skobkin/go4updates"
 )
 
+// waitTimeout bounds every waitFor poll.
+const waitTimeout = 2 * time.Second
+
 // stubSource returns a canned feed or error and counts Fetch calls. It is
 // safe for concurrent use so tests can reconfigure it while a watcher runs.
 type stubSource struct {
@@ -132,7 +135,7 @@ func startWatcher(t *testing.T, w *Watcher, ctx context.Context) <-chan error {
 
 // stopWatcher cancels ctx and waits for Run to return, which must happen
 // well within the deadline even when a subscriber stopped reading.
-func stopWatcher(t *testing.T, ctx context.Context, cancel context.CancelFunc, done <-chan error) {
+func stopWatcher(t *testing.T, cancel context.CancelFunc, done <-chan error) {
 	t.Helper()
 
 	cancel()
@@ -148,11 +151,11 @@ func stopWatcher(t *testing.T, ctx context.Context, cancel context.CancelFunc, d
 	}
 }
 
-// waitFor polls cond until it holds or the timeout elapses.
-func waitFor(t *testing.T, timeout time.Duration, cond func() bool) {
+// waitFor polls cond until it holds or waitTimeout elapses.
+func waitFor(t *testing.T, cond func() bool) {
 	t.Helper()
 
-	deadline := time.Now().Add(timeout)
+	deadline := time.Now().Add(waitTimeout)
 
 	for time.Now().Before(deadline) {
 		if cond() {
@@ -162,7 +165,7 @@ func waitFor(t *testing.T, timeout time.Duration, cond func() bool) {
 		time.Sleep(time.Millisecond)
 	}
 
-	t.Fatalf("condition not met within %s", timeout)
+	t.Fatalf("condition not met within %s", waitTimeout)
 }
 
 // waitForGoroutineCount waits until the process is back at the baseline

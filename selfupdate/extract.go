@@ -110,7 +110,7 @@ func zipDeclaredEntryCount(archivePath string) (n int64, ok bool) {
 		// (directory end − directory size − directory offset).
 		dirEnd := info.Size() - tailLen + int64(i)
 
-		if binary.LittleEndian.Uint16(tail[i+zipEOCDCommentLen:]) != uint16(len(tail)-i-zipEOCDLen) ||
+		if int(binary.LittleEndian.Uint16(tail[i+zipEOCDCommentLen:])) != len(tail)-i-zipEOCDLen ||
 			dirEnd-dirSize-dirOffset < 0 {
 			return 0, false
 		}
@@ -456,9 +456,11 @@ func extractFromZip(ctx context.Context, archivePath, executable, dstPath string
 			ErrExecutableNotFound, executable, scan.regularCount)
 	}
 
-	if chosen.file.UncompressedSize64 > uint64(maxExtracted) {
+	declared := chosen.file.UncompressedSize64
+
+	if declared > math.MaxInt64 || int64(declared) > maxExtracted {
 		return fmt.Errorf("%w: member %q declares %d bytes, limit is %d",
-			ErrExtractedTooLarge, chosen.name, chosen.file.UncompressedSize64, maxExtracted)
+			ErrExtractedTooLarge, chosen.name, declared, maxExtracted)
 	}
 
 	rc, err := chosen.file.Open()
@@ -468,7 +470,7 @@ func extractFromZip(ctx context.Context, archivePath, executable, dstPath string
 
 	defer func() { _ = rc.Close() }()
 
-	if err := copyBounded(dstPath, &ctxReader{ctx: ctx, r: rc}, maxExtracted, onBytes, int64(chosen.file.UncompressedSize64)); err != nil {
+	if err := copyBounded(dstPath, &ctxReader{ctx: ctx, r: rc}, maxExtracted, onBytes, int64(declared)); err != nil {
 		return fmt.Errorf("go4updates/selfupdate: extracting archive member %q: %w", chosen.name, err)
 	}
 

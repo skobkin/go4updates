@@ -526,7 +526,11 @@ func TestSchemeGuardRejectsHTTPWithoutRequest(t *testing.T) {
 		t.Fatalf("NewRequest: %v", err)
 	}
 
-	_, err = guard.RoundTrip(req)
+	resp, err := guard.RoundTrip(req)
+	if resp != nil {
+		_ = resp.Body.Close()
+	}
+
 	if !errors.Is(err, ErrInsecureURL) {
 		t.Fatalf("err = %v, want ErrInsecureURL", err)
 	}

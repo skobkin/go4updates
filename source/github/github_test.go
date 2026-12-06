@@ -198,11 +198,11 @@ func releaseDTOFor(tag string, age time.Duration) releaseDTO {
 	}
 }
 
-func newTestSource(rec *recordingServer, opts ...Option) *Source {
-	options := append([]Option{
+func newTestSource(rec *recordingServer) *Source {
+	options := []Option{
 		WithServerURL(rec.server.URL),
 		WithAPIURL(rec.server.URL),
-	}, opts...)
+	}
 
 	source, err := New("owner/repo", options...)
 	if err != nil {

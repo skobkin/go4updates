@@ -50,18 +50,18 @@ func TestCoalescingKeepsPendingEventsOfOtherTargets(t *testing.T) {
 		done := startWatcher(t, w, ctx)
 
 		plug.release()
-		waitFor(t, 2*time.Second, func() bool { return publishedEvents(w) == 1 })
+		waitFor(t, func() bool { return publishedEvents(w) == 1 })
 
 		other.release()
-		waitFor(t, 2*time.Second, func() bool { return publishedEvents(w) == 2 })
+		waitFor(t, func() bool { return publishedEvents(w) == 2 })
 
 		busy.release()
-		waitFor(t, 2*time.Second, func() bool { return publishedEvents(w) == 3 })
+		waitFor(t, func() bool { return publishedEvents(w) == 3 })
 
 		// The event of plug is being delivered, the other two are pending.
 		sub := activeSubscription(t, w)
 
-		waitFor(t, 2*time.Second, func() bool {
+		waitFor(t, func() bool {
 			return pendingCount(sub) == 2 && pendingSeq(sub, "other") == 1 && pendingSeq(sub, "busy") == 2
 		})
 
@@ -75,7 +75,7 @@ func TestCoalescingKeepsPendingEventsOfOtherTargets(t *testing.T) {
 			time.Sleep(10 * time.Millisecond)
 			seq++
 
-			waitFor(t, 2*time.Second, func() bool { return pendingSeq(sub, "busy") == seq })
+			waitFor(t, func() bool { return pendingSeq(sub, "busy") == seq })
 		}
 
 		if got := pendingSeq(sub, "other"); got != 1 {
@@ -119,7 +119,7 @@ func TestCoalescingKeepsPendingEventsOfOtherTargets(t *testing.T) {
 			}
 		}
 
-		stopWatcher(t, ctx, cancel, done)
+		stopWatcher(t, cancel, done)
 	})
 }
 
@@ -141,7 +141,7 @@ func TestSlowConsumerDoesNotBlockAnything(t *testing.T) {
 
 		sub := activeSubscription(t, w)
 
-		waitFor(t, 2*time.Second, func() bool { return source.callsSoFar() >= 1 })
+		waitFor(t, func() bool { return source.callsSoFar() >= 1 })
 
 		if got := pendingCount(sub); got > 1 {
 			t.Errorf("pending events = %d, want at most 1: coalescing must bound the subscription", got)
@@ -149,10 +149,10 @@ func TestSlowConsumerDoesNotBlockAnything(t *testing.T) {
 
 		// Checks keep happening while nobody reads.
 		time.Sleep(5 * time.Millisecond)
-		waitFor(t, 2*time.Second, func() bool { return source.callsSoFar() >= 2 })
+		waitFor(t, func() bool { return source.callsSoFar() >= 2 })
 
 		time.Sleep(5 * time.Millisecond)
-		waitFor(t, 2*time.Second, func() bool { return source.callsSoFar() >= 3 })
+		waitFor(t, func() bool { return source.callsSoFar() >= 3 })
 
 		if got := pendingCount(sub); got > 1 {
 			t.Errorf("pending events = %d after three attempts, want at most 1", got)
@@ -160,7 +160,7 @@ func TestSlowConsumerDoesNotBlockAnything(t *testing.T) {
 
 		shutdownStarted := time.Now()
 
-		stopWatcher(t, ctx, cancel, done)
+		stopWatcher(t, cancel, done)
 
 		if elapsed := time.Since(shutdownStarted); elapsed > 2*time.Second {
 			t.Errorf("shutdown took %s while a consumer was silent", elapsed)
@@ -211,7 +211,7 @@ func TestDispatcherSendIsInterruptibleByStop(t *testing.T) {
 		// The dispatcher consumed its wake signal and took the only pending
 		// event for delivery, so it is blocked sending to a consumer that never
 		// reads.
-		waitFor(t, 2*time.Second, func() bool {
+		waitFor(t, func() bool {
 			sub.mu.Lock()
 			defer sub.mu.Unlock()
 
@@ -260,9 +260,9 @@ func TestUnsubscribeIsIdempotent(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		done := startWatcher(t, w, ctx)
 
-		waitFor(t, 2*time.Second, func() bool { return source.callsSoFar() >= 1 })
+		waitFor(t, func() bool { return source.callsSoFar() >= 1 })
 
-		stopWatcher(t, ctx, cancel, done)
+		stopWatcher(t, cancel, done)
 
 		if got := collector.count(); got != 0 {
 			t.Errorf("received %d events after unsubscribing, want 0", got)
@@ -285,7 +285,7 @@ func TestEventsArePublishedAfterFailures(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		done := startWatcher(t, w, ctx)
 
-		waitFor(t, 2*time.Second, func() bool { return collector.count() >= 1 })
+		waitFor(t, func() bool { return collector.count() >= 1 })
 
 		first := collector.event(0)
 		if first.ID != "application" || first.State.LastError != nil || first.State.Result == nil {
@@ -297,7 +297,7 @@ func TestEventsArePublishedAfterFailures(t *testing.T) {
 
 		time.Sleep(10 * time.Millisecond)
 
-		waitFor(t, 2*time.Second, func() bool { return collector.count() >= 2 })
+		waitFor(t, func() bool { return collector.count() >= 2 })
 
 		second := collector.event(1)
 		if !errors.Is(second.State.LastError, fetchErr) {
@@ -308,7 +308,7 @@ func TestEventsArePublishedAfterFailures(t *testing.T) {
 			t.Errorf("second event result = %+v, want the preserved result", second.State.Result)
 		}
 
-		stopWatcher(t, ctx, cancel, done)
+		stopWatcher(t, cancel, done)
 	})
 }
 
@@ -341,9 +341,9 @@ func TestEventIsADeepCopy(t *testing.T) {
 		received.State.Result.Feed.Releases[0].Assets[0].Name = "mutated"
 		received.State.Result.Feed.Releases = append(received.State.Result.Feed.Releases, updates.Release{Version: "appended"})
 
-		stopWatcher(t, ctx, cancel, done)
+		stopWatcher(t, cancel, done)
 
-		assertIntact(t, mustState(t, w, "application"))
+		assertIntact(t, mustState(t, w))
 	})
 }
 
@@ -379,13 +379,13 @@ func TestSubscribersReceiveIndependentCopies(t *testing.T) {
 
 		firstEvent.State.Result.Feed.Releases[0].Version = "mutated"
 
-		stopWatcher(t, ctx, cancel, done)
+		stopWatcher(t, cancel, done)
 
 		if secondEvent.State.Result == nil || secondEvent.State.Result.Feed.Releases[0].Version != "v1.1.0" {
 			t.Errorf("event of the second subscriber = %+v, want an untouched copy", secondEvent.State.Result)
 		}
 
-		assertIntact(t, mustState(t, w, "application"))
+		assertIntact(t, mustState(t, w))
 	})
 }
 
@@ -401,7 +401,7 @@ func TestSubscribeAfterFinishReturnsClosedStream(t *testing.T) {
 
 		ctx, cancel := context.WithCancel(context.Background())
 
-		stopWatcher(t, ctx, cancel, startWatcher(t, w, ctx))
+		stopWatcher(t, cancel, startWatcher(t, w, ctx))
 
 		events, unsubscribe := w.Subscribe()
 		defer unsubscribe()
