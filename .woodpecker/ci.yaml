@@ -13,7 +13,30 @@ clone:
 steps:
   # Every step declares `depends_on: []` so that they run in parallel: they are
   # independent, each in its own container, and only read the cloned sources.
-  # Without it Woodpecker runs the steps one after another.
+  # Without it Woodpecker runs the steps one after another. Steps start in file
+  # order, so the slowest ones (linting) come first.
+
+  # Linting uses the official golangci-lint image, which bundles a matching Go
+  # toolchain, instead of compiling golangci-lint in every run. The tag pins the
+  # linter version; bump it when a new Go release outgrows it.
+
+  root-lint:
+    image: golangci/golangci-lint:v2.15.0
+    depends_on: []
+    environment:
+      XDG_CACHE_HOME: /tmp/.cache
+      GOCACHE: /tmp/.gocache
+    commands:
+      - golangci-lint run
+
+  fyne-lint:
+    image: golangci/golangci-lint:v2.15.0
+    depends_on: []
+    environment:
+      XDG_CACHE_HOME: /tmp/.cache
+      GOCACHE: /tmp/.gocache
+    commands:
+      - cd ui/fyne && golangci-lint run --config ../../golangci.yml --build-tags ci
 
   # Go 1.25 is the minimum supported version declared in both go.mod files.
   # It is tested permanently so the minimum never silently rots.
@@ -125,27 +148,3 @@ steps:
       GOCACHE: /tmp/.gocache
     commands:
       - cd ui/fyne && go test -tags ci ./...
-
-  # Linting runs once, on the current toolchain.
-  # Installing on the same Go image guarantees a golangci-lint binary
-  # built for the exact toolchain version the other steps use.
-
-  root-lint:
-    image: golang:1.27
-    depends_on: []
-    environment:
-      XDG_CACHE_HOME: /tmp/.cache
-      GOCACHE: /tmp/.gocache
-    commands:
-      - go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
-      - /go/bin/golangci-lint run
-
-  fyne-lint:
-    image: golang:1.27
-    depends_on: []
-    environment:
-      XDG_CACHE_HOME: /tmp/.cache
-      GOCACHE: /tmp/.gocache
-    commands:
-      - go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
-      - cd ui/fyne && /go/bin/golangci-lint run --config ../../golangci.yml --build-tags ci
