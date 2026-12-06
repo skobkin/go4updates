@@ -27,7 +27,7 @@ steps:
       XDG_CACHE_HOME: /tmp/.cache
       GOCACHE: /tmp/.gocache
     commands:
-      - golangci-lint run
+      - golangci-lint run --config golangci.yml
 
   fyne-lint:
     image: golangci/golangci-lint:v2.15.0

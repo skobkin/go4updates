@@ -158,7 +158,8 @@ Before considering implementation work finished, run checks for every affected G
 
 If `golangci-lint` configuration is present:
 
-- `golangci-lint run ./...`
+- `golangci-lint run --config golangci.yml ./...` (the config is not named
+  `.golangci.yml`, so it must be passed explicitly)
 
 ### Fyne module, when changed
 
