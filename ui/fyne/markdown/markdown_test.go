@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"image"
 	"image/png"
+	"net/http"
 	"slices"
 	"strings"
 	"testing"
@@ -136,6 +137,34 @@ func TestNewRichTextGrowsWithLoadedImages(t *testing.T) {
 			assertClose(t, want, rich.MinSize().Height, "height")
 		})
 	}
+}
+
+func TestNewRichTextSegmentsLoadInAnotherWidget(t *testing.T) {
+	newTestApp(t)
+
+	body := testImage(t, formatPNG)
+	release := make(chan struct{})
+	server := newCountingServer(t, func(writer http.ResponseWriter, request *http.Request) {
+		if request.URL.Path == "/slow.png" {
+			<-release
+		}
+
+		_, _ = writer.Write(body)
+	})
+
+	text := fmt.Sprintf("![fast](%[1]s/fast.png)\n\n![slow](%[1]s/slow.png)\n", server.URL)
+	segments := NewRichText(text, Options{RemoteImages: true}).Segments
+
+	layOut(t, widget.NewRichText(segments...))
+
+	images := collectLazySegments(segments)
+	fast, slow := images[0].visual, images[1].visual
+
+	waitFor(t, func() bool { return containsImage(fast) })
+	close(release)
+
+	// The first finished load must not detach the image still loading.
+	waitFor(t, func() bool { return containsImage(slow) })
 }
 
 func TestNewRichTextAcceptsFormattedTaskLabels(t *testing.T) {

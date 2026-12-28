@@ -190,8 +190,11 @@ func (s *lazyImageSegment) apply(decoded *loadedImage) {
 		cell.Refresh()
 	}
 
-	if s.loader.owner != nil {
-		s.loader.owner.Refresh()
+	// An owner without a size was never laid out, so its segments may be shown
+	// by another widget. Refreshing it would build visuals nobody sees, and
+	// the images still loading would be applied to those.
+	if owner := s.loader.owner; owner != nil && !owner.Size().IsZero() {
+		owner.Refresh()
 	}
 }
 
