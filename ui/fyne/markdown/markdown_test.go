@@ -83,8 +83,6 @@ func TestNewRichTextTableImagesDisabledLoadNothing(t *testing.T) {
 }
 
 func TestNewRichTextLoadsRemoteTableImages(t *testing.T) {
-	skipUnderRace(t)
-
 	newTestApp(t)
 
 	server := newImageServer(t, testImage(t, formatPNG))

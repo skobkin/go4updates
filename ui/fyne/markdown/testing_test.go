@@ -28,7 +28,57 @@ const smallImageSide = 4
 func newTestApp(t *testing.T) {
 	t.Helper()
 
-	test.NewTempApp(t)
+	app := test.NewTempApp(t)
+	fyne.SetCurrentApp(&queueingApp{App: app, driver: &queueingDriver{Driver: app.Driver()}})
+}
+
+// queueingApp is a test application using a [queueingDriver].
+type queueingApp struct {
+	fyne.App
+
+	driver *queueingDriver
+}
+
+// Driver returns the queueing driver.
+func (a *queueingApp) Driver() fyne.Driver {
+	return a.driver
+}
+
+// queueingDriver queues fyne.Do callbacks until the test goroutine runs them.
+//
+// The headless test driver runs them inline on the calling goroutine instead,
+// so background image loads would use Fyne concurrently with the test. Fyne
+// is not safe for that: its text shaping state is shared.
+type queueingDriver struct {
+	fyne.Driver
+
+	mu    sync.Mutex
+	queue []func()
+}
+
+// DoFromGoroutine queues callback. The code under test never waits for it.
+func (d *queueingDriver) DoFromGoroutine(callback func(), _ bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	d.queue = append(d.queue, callback)
+}
+
+// runQueued runs the callbacks queued so far on the calling goroutine.
+func runQueued() {
+	driver, ok := fyne.CurrentApp().Driver().(*queueingDriver)
+	if !ok {
+		return
+	}
+
+	driver.mu.Lock()
+	queue := driver.queue
+	driver.queue = nil
+	driver.mu.Unlock()
+
+	for _, callback := range queue {
+		callback()
+	}
 }
 
 // testImage encodes a small image in the given format.
@@ -233,22 +283,6 @@ func segmentText(segments []widget.RichTextSegment) string {
 	return builder.String()
 }
 
-// skipUnderRace skips the tests that load an image into a rendered widget.
-//
-// Those tests are stable on their own, but the headless test driver runs
-// fyne.Do callbacks inline on the loading goroutine instead of on a dedicated
-// main thread. The mutation of the rendered container is therefore not
-// serialized against the test goroutine building the widget renderer, which
-// the race detector reports even though a real application serializes both on
-// its main thread.
-func skipUnderRace(t *testing.T) {
-	t.Helper()
-
-	if raceDetector {
-		t.Skip("the headless Fyne driver runs fyne.Do inline, so background image loads cannot be serialized against the test goroutine")
-	}
-}
-
 // loadDeadline is how long a test waits for a background image load. It is
 // generous, because the loads are driven by an httptest server on localhost
 // rather than by the network.
@@ -261,6 +295,8 @@ func waitFor(t *testing.T, condition func() bool) {
 	deadline := time.Now().Add(loadDeadline)
 
 	for time.Now().Before(deadline) {
+		runQueued()
+
 		if condition() {
 			return
 		}
@@ -279,6 +315,8 @@ func assertNever(t *testing.T, condition func() bool) {
 	deadline := time.Now().Add(50 * time.Millisecond)
 
 	for time.Now().Before(deadline) {
+		runQueued()
+
 		if condition() {
 			t.Fatal("expected a condition to stay false, but it became true")
 

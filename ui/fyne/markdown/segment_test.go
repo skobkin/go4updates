@@ -13,8 +13,6 @@ import (
 )
 
 func TestLazySegmentLoadsItsOwnVisual(t *testing.T) {
-	skipUnderRace(t)
-
 	newTestApp(t)
 
 	server := newImageServer(t, testImage(t, formatPNG))
@@ -30,8 +28,6 @@ func TestLazySegmentLoadsItsOwnVisual(t *testing.T) {
 }
 
 func TestLazySegmentKeepsRecycledVisualsClean(t *testing.T) {
-	skipUnderRace(t)
-
 	newTestApp(t)
 
 	release := make(chan struct{})
@@ -65,8 +61,6 @@ func TestLazySegmentKeepsRecycledVisualsClean(t *testing.T) {
 }
 
 func TestLazySegmentRendersACachedImageImmediately(t *testing.T) {
-	skipUnderRace(t)
-
 	newTestApp(t)
 
 	server := newImageServer(t, testImage(t, formatPNG))
@@ -87,8 +81,6 @@ func TestLazySegmentRendersACachedImageImmediately(t *testing.T) {
 }
 
 func TestLazySegmentReportsAFailedLoad(t *testing.T) {
-	skipUnderRace(t)
-
 	newTestApp(t)
 
 	server := newImageServer(t, []byte("not an image"))

@@ -82,8 +82,6 @@ func TestNewRichTextDisallowedSchemesLoadNothing(t *testing.T) {
 }
 
 func TestNewRichTextLoadsRemoteImage(t *testing.T) {
-	skipUnderRace(t)
-
 	newTestApp(t)
 
 	server := newImageServer(t, testImage(t, formatPNG))
@@ -116,8 +114,6 @@ func TestNewRichTextLoadsRemoteImage(t *testing.T) {
 }
 
 func TestNewRichTextDecodesRegisteredFormats(t *testing.T) {
-	skipUnderRace(t)
-
 	newTestApp(t)
 
 	for _, format := range []imageFormat{formatPNG, formatJPEG, formatGIF} {
@@ -134,8 +130,6 @@ func TestNewRichTextDecodesRegisteredFormats(t *testing.T) {
 }
 
 func TestNewRichTextRejectsOversizedContentLength(t *testing.T) {
-	skipUnderRace(t)
-
 	newTestApp(t)
 
 	body := testImage(t, formatPNG)
@@ -166,8 +160,6 @@ func TestNewRichTextRejectsOversizedContentLength(t *testing.T) {
 }
 
 func TestNewRichTextRejectsOversizedBody(t *testing.T) {
-	skipUnderRace(t)
-
 	newTestApp(t)
 
 	body := testImage(t, formatPNG)
@@ -201,8 +193,6 @@ func TestNewRichTextRejectsOversizedBody(t *testing.T) {
 }
 
 func TestNewRichTextHonorsImageTimeout(t *testing.T) {
-	skipUnderRace(t)
-
 	newTestApp(t)
 
 	server := newCountingServer(t, func(writer http.ResponseWriter, request *http.Request) {
