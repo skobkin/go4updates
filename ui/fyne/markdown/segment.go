@@ -71,7 +71,14 @@ type lazyImageSegment struct {
 	// stretches where that state or the placeholder contents change.
 	mu      sync.Mutex
 	visual  *fyne.Container
+	slot    int // index of the image or its placeholder in visual
+	started bool
+	failed  bool
 	decoded *loadedImage
+
+	// cell is the table cell widget showing the segment, or nil when the
+	// segment is not part of a table.
+	cell *widget.RichText
 }
 
 // newLazyImageSegment replaces an image segment produced by the Markdown
@@ -95,31 +102,41 @@ func (s *lazyImageSegment) Textual() string {
 	return "Image " + strings.TrimSpace(s.Title)
 }
 
-// Visual returns the placeholder for the image and starts the background load
-// when the loading policy allows it.
+// Visual returns the image when it is loaded already, and otherwise a
+// placeholder for it. The first call starts the background load when the
+// loading policy allows it.
 //
-// Every call builds a fresh visual, so a widget that re-renders the segment
-// gets a placeholder of its own and earlier background loads can no longer
-// apply their result to it.
+// Every call builds a fresh visual, and the outcome of the load is applied to
+// the latest one. The load itself is never repeated: Fyne may ask for a new
+// visual on every refresh, and a finished load causes a refresh.
 func (s *lazyImageSegment) Visual() fyne.CanvasObject {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	root, slot := alignedContainer(s.Alignment, s.loader.placeholder(s.label(), s.loader.blockedText(s.Source)))
-	s.visual = root
+	s.visual, s.slot = alignedContainer(s.Alignment, s.content())
 
-	if s.decoded != nil {
-		root.Objects[slot] = s.decoded.visual()
-		root.Refresh()
+	if !s.started && s.loader.allows(s.Source) {
+		s.started = true
 
-		return root
+		go s.load()
 	}
 
-	if s.loader.allows(s.Source) {
-		go s.load(root, slot)
-	}
+	return s.visual
+}
 
-	return root
+// content builds the object showing the current state of the image. It must
+// be called with mu held.
+func (s *lazyImageSegment) content() fyne.CanvasObject {
+	switch {
+	case s.decoded != nil:
+		return s.decoded.visual()
+
+	case s.failed:
+		return s.loader.placeholder(s.label(), textImageUnavailable)
+
+	default:
+		return s.loader.placeholder(s.label(), s.loader.blockedText(s.Source))
+	}
 }
 
 // Update keeps an existing visual in sync with the segment. A visual keeps
@@ -137,47 +154,45 @@ func (s *lazyImageSegment) SelectedText() string {
 // Unselect does nothing: images have no selectable text.
 func (s *lazyImageSegment) Unselect() {}
 
-// load fetches and decodes the image and hands the outcome to the visual it
-// was started for. It runs in its own goroutine. A failure is logged and
-// reported through the placeholder the visual keeps showing.
-func (s *lazyImageSegment) load(root *fyne.Container, slot int) {
+// load fetches and decodes the image and hands the outcome to the segment. It
+// runs in its own goroutine. A failure is logged and reported through the
+// placeholder.
+func (s *lazyImageSegment) load() {
 	decoded, err := s.loader.load(context.Background(), s.Source)
 	if err != nil {
 		fyne.LogError("go4updates: ui/fyne/markdown: loading image", err)
 	}
 
 	fyne.Do(func() {
-		s.apply(root, slot, decoded)
+		s.apply(decoded)
 	})
 }
 
-// apply replaces the placeholder of root with the loaded image, or with a
-// placeholder naming the failure when no image was decoded. It runs on the
-// Fyne main thread and drops results for visuals that have been replaced in
-// the meantime, so a recycled or discarded segment never receives a stale
-// image.
-func (s *lazyImageSegment) apply(root *fyne.Container, slot int, decoded *loadedImage) {
+// apply replaces the placeholder of the current visual with the loaded image,
+// or with a placeholder naming the failure when no image was decoded. It runs
+// on the Fyne main thread.
+func (s *lazyImageSegment) apply(decoded *loadedImage) {
 	s.mu.Lock()
 
-	if s.visual != root || slot >= len(root.Objects) {
-		// Keep a successful result: a later visual renders it immediately.
-		s.decoded = decoded
+	s.decoded = decoded
+	s.failed = decoded == nil
 
-		s.mu.Unlock()
-
-		return
-	}
-
-	if decoded != nil {
-		s.decoded = decoded
-		root.Objects[slot] = decoded.visual()
-	} else {
-		root.Objects[slot] = s.loader.placeholder(s.label(), textImageUnavailable)
-	}
+	root, cell := s.visual, s.cell
+	root.Objects[s.slot] = s.content()
 
 	s.mu.Unlock()
 
 	root.Refresh()
+
+	// Rich text widgets cache their minimum size until they are refreshed.
+	// The innermost one goes first, because the outer one measures it.
+	if cell != nil {
+		cell.Refresh()
+	}
+
+	if s.loader.owner != nil {
+		s.loader.owner.Refresh()
+	}
 }
 
 // label returns the description shown inside the placeholder.
@@ -188,6 +203,44 @@ func (s *lazyImageSegment) label() string {
 	}
 
 	return title
+}
+
+// lazyTableSegment is a table segment whose cells may hold lazily loaded
+// images. Fyne renders every cell with a rich text widget of its own, which
+// the images have to know to refresh it once they are loaded.
+type lazyTableSegment struct {
+	widget.TableSegment
+}
+
+// Visual returns a new grid laying out the table cells.
+func (s *lazyTableSegment) Visual() fyne.CanvasObject {
+	visual := s.TableSegment.Visual()
+	assignCells(visual)
+
+	return visual
+}
+
+// assignCells tells every lazily loaded image below object which cell widget
+// shows it.
+func assignCells(object fyne.CanvasObject) {
+	switch current := object.(type) {
+	case *container.Scroll:
+		assignCells(current.Content)
+
+	case *fyne.Container:
+		for _, child := range current.Objects {
+			assignCells(child)
+		}
+
+	case *widget.RichText:
+		for _, segment := range current.Segments {
+			if picture, ok := segment.(*lazyImageSegment); ok {
+				picture.mu.Lock()
+				picture.cell = current
+				picture.mu.Unlock()
+			}
+		}
+	}
 }
 
 // alignedContainer places object inside a container that aligns it according

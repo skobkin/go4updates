@@ -96,6 +96,7 @@ func NewRichText(text string, opts Options) *widget.RichText {
 	loader := newImageLoader(opts.withDefaults())
 	rich := widget.NewRichTextFromMarkdown(text)
 	rich.Segments = lazySegments(rich.Segments, loader)
+	loader.owner = rich
 
 	return rich
 }
@@ -122,7 +123,7 @@ func lazySegments(segments []widget.RichTextSegment, loader *imageLoader) []widg
 			rewritten = append(rewritten, &clone)
 
 		case *widget.TableSegment:
-			clone := *current
+			clone := lazyTableSegment{TableSegment: *current}
 			clone.Headers = lazyCells(current.Headers, loader)
 			if current.Rows != nil {
 				clone.Rows = make([][][]widget.RichTextSegment, len(current.Rows))

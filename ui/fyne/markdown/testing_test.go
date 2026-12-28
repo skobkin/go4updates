@@ -199,8 +199,8 @@ func collectLazySegments(segments []widget.RichTextSegment) []*lazyImageSegment 
 		case *widget.ParagraphSegment:
 			found = append(found, collectLazySegments(current.Texts)...)
 
-		case *widget.TableSegment:
-			for _, cell := range tableCells(current) {
+		case *lazyTableSegment:
+			for _, cell := range tableCells(&current.TableSegment) {
 				found = append(found, collectLazySegments(cell)...)
 			}
 		}

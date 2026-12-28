@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/widget"
 )
 
 // errImageTooLarge reports an image body that exceeds the configured size
@@ -40,6 +41,10 @@ const (
 type imageLoader struct {
 	options Options
 	client  *http.Client
+
+	// owner is the widget the loaded images are shown in. It caches its
+	// minimum size, so it is refreshed whenever an image changes size.
+	owner *widget.RichText
 }
 
 // newImageLoader builds the loader for one set of options. A nil HTTP client

@@ -1,7 +1,10 @@
 package markdown
 
 import (
+	"bytes"
 	"fmt"
+	"image"
+	"image/png"
 	"slices"
 	"strings"
 	"testing"
@@ -99,6 +102,42 @@ func TestNewRichTextLoadsRemoteTableImages(t *testing.T) {
 	}
 }
 
+func TestNewRichTextGrowsWithLoadedImages(t *testing.T) {
+	const imageHeight = 300
+
+	var body bytes.Buffer
+	if err := png.Encode(&body, image.NewNRGBA(image.Rect(0, 0, imageHeight, imageHeight))); err != nil {
+		t.Fatalf("encoding test image: %v", err)
+	}
+
+	tests := map[string]func(url string) string{
+		"paragraph": imageMarkdown,
+		"table":     tableMarkdown,
+	}
+
+	for name, markdown := range tests {
+		t.Run(name, func(t *testing.T) {
+			newTestApp(t)
+
+			server := newImageServer(t, body.Bytes())
+			rich := NewRichText(markdown(server.URL), Options{RemoteImages: true})
+
+			layOut(t, rich)
+
+			segments := collectLazySegments(rich.Segments)
+			before := rich.MinSize().Height
+
+			for _, segment := range segments {
+				waitFor(t, func() bool { return containsImage(segment.visual) })
+			}
+
+			// The size is cached by Fyne, for the widget and for every cell.
+			want := before + float32(len(segments))*(imageHeight-placeholderHeight)
+			assertClose(t, want, rich.MinSize().Height, "height")
+		})
+	}
+}
+
 func TestNewRichTextAcceptsFormattedTaskLabels(t *testing.T) {
 	newTestApp(t)
 
@@ -122,9 +161,9 @@ func TestLazySegmentsKeepsTheInputTable(t *testing.T) {
 
 	rewritten := lazySegments([]widget.RichTextSegment{table}, newImageLoader(Options{}.withDefaults()))
 
-	clone, ok := rewritten[0].(*widget.TableSegment)
-	if !ok || clone == table {
-		t.Fatalf("expected a cloned table segment, got %T", rewritten[0])
+	clone, ok := rewritten[0].(*lazyTableSegment)
+	if !ok {
+		t.Fatalf("expected a lazy table segment, got %T", rewritten[0])
 	}
 
 	if clone.Headers != nil {
@@ -169,6 +208,11 @@ func containsPlainImageSegment(segments []widget.RichTextSegment) bool {
 
 		case *widget.TableSegment:
 			if slices.ContainsFunc(tableCells(current), containsPlainImageSegment) {
+				return true
+			}
+
+		case *lazyTableSegment:
+			if slices.ContainsFunc(tableCells(&current.TableSegment), containsPlainImageSegment) {
 				return true
 			}
 		}

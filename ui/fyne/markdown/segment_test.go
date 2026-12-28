@@ -3,6 +3,7 @@ package markdown
 import (
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -92,6 +93,32 @@ func TestLazySegmentReportsAFailedLoad(t *testing.T) {
 
 	if segment.decoded != nil {
 		t.Fatal("expected no decoded image after a failed load")
+	}
+}
+
+func TestLazySegmentsInListsAreRequestedOnce(t *testing.T) {
+	const images = 4
+
+	// Fyne rebuilds the visuals of list items on every refresh, including the
+	// ones a finished image load causes.
+	tests := map[string][]byte{
+		"loaded images": testImage(t, formatPNG),
+		"broken images": []byte("not an image"),
+	}
+
+	for name, body := range tests {
+		t.Run(name, func(t *testing.T) {
+			newTestApp(t)
+
+			server := newImageServer(t, body)
+			item := "- " + imageMarkdown(server.URL) + "\n"
+			rich := NewRichText(strings.Repeat(item, images), Options{RemoteImages: true})
+
+			layOut(t, rich)
+
+			waitFor(t, func() bool { return server.count() >= images })
+			assertNever(t, func() bool { return server.count() > images })
+		})
 	}
 }
 
