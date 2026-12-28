@@ -2,7 +2,6 @@ package watch
 
 import (
 	"context"
-	"runtime"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -166,24 +165,6 @@ func waitFor(t *testing.T, cond func() bool) {
 	}
 
 	t.Fatalf("condition not met within %s", waitTimeout)
-}
-
-// waitForGoroutineCount waits until the process is back at the baseline
-// goroutine count.
-func waitForGoroutineCount(t *testing.T, baseline int) {
-	t.Helper()
-
-	deadline := time.Now().Add(3 * time.Second)
-
-	for time.Now().Before(deadline) {
-		if runtime.NumGoroutine() <= baseline {
-			return
-		}
-
-		time.Sleep(10 * time.Millisecond)
-	}
-
-	t.Fatalf("goroutine count did not settle: baseline %d, current %d", baseline, runtime.NumGoroutine())
 }
 
 // eventCollector consumes an event stream in the background until it is

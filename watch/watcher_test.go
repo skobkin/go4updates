@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"runtime"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -385,12 +384,13 @@ func TestIntervalResolutionPrecedence(t *testing.T) {
 	}
 }
 
+// TestRunDoesNotLeakGoroutines has no explicit leak check: synctest.Test
+// panics when goroutines started in the bubble are still blocked after the
+// test function returned. Comparing runtime.NumGoroutine is unreliable here,
+// because it may still count a goroutine that is exiting, and waiting for it on
+// the fake clock takes no real time.
 func TestRunDoesNotLeakGoroutines(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		// The baseline is taken inside the bubble, so it covers the bubble
-		// itself and the leftover goroutines of the surrounding test.
-		baseline := runtime.NumGoroutine()
-
 		source := &stubSource{feed: testFeed("v1.1.0")}
 
 		w := New(nil, Options{})
@@ -426,8 +426,6 @@ func TestRunDoesNotLeakGoroutines(t *testing.T) {
 		case <-time.After(5 * time.Second):
 			t.Fatal("event stream was not closed after shutdown")
 		}
-
-		waitForGoroutineCount(t, baseline)
 	})
 }
 
