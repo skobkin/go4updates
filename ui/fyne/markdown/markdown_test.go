@@ -101,6 +101,20 @@ func TestNewRichTextLoadsRemoteTableImages(t *testing.T) {
 	}
 }
 
+func TestNewRichTextAcceptsFormattedTaskLabels(t *testing.T) {
+	newTestApp(t)
+
+	// Fyne before 2.8.3 panics on task labels that do not start with text.
+	rich := NewRichText("- [x] **bold** label\n- [ ] [link](https://example.com)\n", Options{})
+
+	text := segmentText(rich.Segments)
+	for _, want := range []string{"bold", "link"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("expected %q in the rendered text %q", want, text)
+		}
+	}
+}
+
 func TestLazySegmentsKeepsTheInputTable(t *testing.T) {
 	image := &widget.ImageSegment{Title: "logo"}
 	table := &widget.TableSegment{
