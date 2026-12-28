@@ -1,9 +1,12 @@
 package markdown
 
 import (
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
+	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/widget"
 )
 
@@ -42,6 +45,98 @@ func TestNewRichTextRewritesImageSegments(t *testing.T) {
 	}
 }
 
+func TestNewRichTextRewritesTableImageSegments(t *testing.T) {
+	newTestApp(t)
+
+	rich := NewRichText(tableMarkdown("https://example.com"), Options{})
+
+	if segments := collectLazySegments(rich.Segments); len(segments) != 2 {
+		t.Fatalf("expected two lazily loaded image segments, found %d", len(segments))
+	}
+
+	if containsPlainImageSegment(rich.Segments) {
+		t.Fatal("expected every parsed image segment to be replaced")
+	}
+}
+
+func TestNewRichTextTableImagesDisabledLoadNothing(t *testing.T) {
+	newTestApp(t)
+
+	server := newImageServer(t, testImage(t, formatPNG))
+	rich := NewRichText(tableMarkdown(server.URL), Options{})
+
+	layOut(t, rich)
+
+	assertNever(t, func() bool { return server.count() > 0 })
+
+	// The cells must have been built, or the lack of requests proves nothing.
+	segments := collectLazySegments(rich.Segments)
+	if len(segments) != 2 {
+		t.Fatalf("expected two lazily loaded image segments, found %d", len(segments))
+	}
+
+	for _, segment := range segments {
+		if got := statusTextOf(segment); got != textImageDisabled {
+			t.Fatalf("expected the %q placeholder, got %q", textImageDisabled, got)
+		}
+	}
+}
+
+func TestNewRichTextLoadsRemoteTableImages(t *testing.T) {
+	skipUnderRace(t)
+
+	newTestApp(t)
+
+	server := newImageServer(t, testImage(t, formatPNG))
+	rich := NewRichText(tableMarkdown(server.URL), Options{RemoteImages: true})
+
+	layOut(t, rich)
+
+	for _, segment := range collectLazySegments(rich.Segments) {
+		waitFor(t, func() bool { return containsImage(segment.visual) })
+	}
+
+	if got := server.count(); got != 2 {
+		t.Fatalf("expected one request per image, got %d", got)
+	}
+}
+
+func TestLazySegmentsKeepsTheInputTable(t *testing.T) {
+	image := &widget.ImageSegment{Title: "logo"}
+	table := &widget.TableSegment{
+		Rows:       [][][]widget.RichTextSegment{{{image}}},
+		Alignments: []fyne.TextAlign{fyne.TextAlignCenter},
+	}
+
+	rewritten := lazySegments([]widget.RichTextSegment{table}, newImageLoader(Options{}.withDefaults()))
+
+	clone, ok := rewritten[0].(*widget.TableSegment)
+	if !ok || clone == table {
+		t.Fatalf("expected a cloned table segment, got %T", rewritten[0])
+	}
+
+	if clone.Headers != nil {
+		t.Fatal("expected a table without a header to stay without one")
+	}
+
+	if len(clone.Alignments) != 1 || clone.Alignments[0] != fyne.TextAlignCenter {
+		t.Fatalf("expected the alignments to be kept, got %v", clone.Alignments)
+	}
+
+	if table.Rows[0][0][0] != image {
+		t.Fatal("expected the input table to stay unchanged")
+	}
+
+	if len(collectLazySegments(rewritten)) != 1 {
+		t.Fatal("expected the cell image to be replaced")
+	}
+}
+
+// tableMarkdown returns a table with an image in its header and in its body.
+func tableMarkdown(url string) string {
+	return fmt.Sprintf("| ![head](%[1]s/head.png) |\n| --- |\n| ![body](%[1]s/body.png) |\n", url)
+}
+
 // containsPlainImageSegment reports whether an image segment produced by the
 // Markdown parser is still present.
 func containsPlainImageSegment(segments []widget.RichTextSegment) bool {
@@ -57,6 +152,11 @@ func containsPlainImageSegment(segments []widget.RichTextSegment) bool {
 
 		case *widget.ParagraphSegment:
 			if containsPlainImageSegment(current.Texts) {
+				return true
+			}
+
+		case *widget.TableSegment:
+			if slices.ContainsFunc(tableCells(current), containsPlainImageSegment) {
 				return true
 			}
 		}

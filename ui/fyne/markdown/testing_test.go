@@ -9,6 +9,7 @@ import (
 	"image/png"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -147,10 +148,34 @@ func collectLazySegments(segments []widget.RichTextSegment) []*lazyImageSegment 
 
 		case *widget.ParagraphSegment:
 			found = append(found, collectLazySegments(current.Texts)...)
+
+		case *widget.TableSegment:
+			for _, cell := range tableCells(current) {
+				found = append(found, collectLazySegments(cell)...)
+			}
 		}
 	}
 
 	return found
+}
+
+// tableCells returns every cell of table, header cells first.
+func tableCells(table *widget.TableSegment) [][]widget.RichTextSegment {
+	cells := slices.Clone(table.Headers)
+	for _, row := range table.Rows {
+		cells = append(cells, row...)
+	}
+
+	return cells
+}
+
+// layOut shows rich in a test window. Unlike [render], which only creates the
+// outer renderer, this also builds the nested widgets, such as table cells.
+func layOut(t *testing.T, rich *widget.RichText) {
+	t.Helper()
+
+	window := test.NewTempWindow(t, rich)
+	window.Resize(fyne.NewSize(1600, 800))
 }
 
 // containsImage reports whether the object tree rooted at object shows an

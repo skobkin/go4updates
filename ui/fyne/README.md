@@ -18,9 +18,9 @@ Two packages:
 
 ## Installation
 
-Requires Go 1.25 or newer and
-[`github.com/skobkin/go4updates`](https://github.com/skobkin/go4updates), which
-is added automatically as a dependency:
+Requires Go 1.25 or newer, Fyne 2.8 or newer, and
+[`github.com/skobkin/go4updates`](https://github.com/skobkin/go4updates). Both
+modules are added automatically as dependencies:
 
 ```sh
 go get github.com/skobkin/go4updates/ui/fyne

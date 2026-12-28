@@ -121,9 +121,35 @@ func lazySegments(segments []widget.RichTextSegment, loader *imageLoader) []widg
 			clone.Texts = lazySegments(current.Texts, loader)
 			rewritten = append(rewritten, &clone)
 
+		case *widget.TableSegment:
+			clone := *current
+			clone.Headers = lazyCells(current.Headers, loader)
+			if current.Rows != nil {
+				clone.Rows = make([][][]widget.RichTextSegment, len(current.Rows))
+				for i, row := range current.Rows {
+					clone.Rows[i] = lazyCells(row, loader)
+				}
+			}
+			rewritten = append(rewritten, &clone)
+
 		default:
 			rewritten = append(rewritten, segment)
 		}
+	}
+
+	return rewritten
+}
+
+// lazyCells applies [lazySegments] to every cell of one table row. A nil row
+// stays nil, because a nil header row marks a table without a header.
+func lazyCells(cells [][]widget.RichTextSegment, loader *imageLoader) [][]widget.RichTextSegment {
+	if cells == nil {
+		return nil
+	}
+
+	rewritten := make([][]widget.RichTextSegment, len(cells))
+	for i, cell := range cells {
+		rewritten[i] = lazySegments(cell, loader)
 	}
 
 	return rewritten
